@@ -1,0 +1,643 @@
+<!doctype html>
+<!--
+  Latha's Robot: a talking greeter robot face.
+  Open it on a phone (from an https link) or on a computer with a webcam.
+  The camera only watches for movement. Nothing is recorded or sent anywhere.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Latha's Robot">
+<meta name="theme-color" content="#070b18">
+<title>Latha's Robot</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #070b18;
+    --eye: #6ff3ff;
+    --cheek: #ff7eb6;
+    --text: #e8f6ff;
+    --muted: #9db3c8;
+    --panel: #101a30;
+    --field: #0a1224;
+    --line: #26355a;
+    --go: #7dff9a;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  /* Camera feed stays playing behind the face (iPhones stop videos that are hidden). */
+  #cam { position: fixed; left: 0; bottom: 0; width: 160px; height: 120px; z-index: 0; object-fit: cover; pointer-events: none; }
+  body.preview #cam {
+    z-index: 5; left: auto; bottom: auto;
+    right: 12px; top: calc(env(safe-area-inset-top) + 12px);
+    width: 30vmin; height: 22.5vmin; border-radius: 12px;
+    border: 2px solid rgba(111, 243, 255, .45); transform: scaleX(-1);
+  }
+
+  /* The face */
+  #face { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 1; background: var(--bg); }
+  #svg { display: block; width: 100%; height: 100%; transition: opacity .8s; }
+  #face.sleepy #svg { opacity: .5; }
+  .lens { fill: var(--eye); }
+  .shine { fill: #fff; opacity: .85; }
+  .eye-open { transition: opacity .15s; }
+  .arc { fill: none; stroke: var(--eye); stroke-width: 13; stroke-linecap: round; opacity: 0; transition: opacity .15s; }
+  #face.happy .eye-open { opacity: 0; }
+  #face.happy .arc { opacity: 1; }
+  .cheek { fill: var(--cheek); opacity: 0; transition: opacity .4s; }
+  #face.happy .cheek { opacity: .5; }
+  #smile { fill: none; stroke: var(--eye); stroke-width: 7; stroke-linecap: round; }
+  #talk { fill: var(--eye); opacity: 0; }
+  #face.talking #smile { opacity: 0; }
+  #face.talking #talk { opacity: 1; }
+  #zzz { fill: var(--eye); font-weight: 700; opacity: 0; transition: opacity .8s; }
+  #face.sleepy #zzz { opacity: .9; }
+  #dot { fill: var(--line); transition: fill .2s; }
+  #dot.on { fill: var(--go); }
+
+  /* What the robot says, written on screen */
+  #caption {
+    position: fixed; left: 16px; right: 16px; z-index: 2;
+    bottom: calc(env(safe-area-inset-bottom) + 10px);
+    text-align: center; font-weight: 600; line-height: 1.25;
+    font-size: clamp(18px, 5vmin, 40px);
+    color: var(--text); text-shadow: 0 0 18px rgba(111, 243, 255, .45);
+    opacity: 0; transform: translateY(8px); transition: opacity .3s, transform .3s;
+    pointer-events: none;
+  }
+  #caption.show { opacity: 1; transform: none; }
+
+  /* Start screen */
+  #start {
+    position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    padding: 24px; text-align: center; background: rgba(7, 11, 24, .82);
+  }
+  #start h1 { margin: 0; font-size: clamp(30px, 8vmin, 60px); }
+  #start p { margin: 0; max-width: 28em; color: var(--muted); font-size: 17px; line-height: 1.4; }
+  #start p.small { font-size: 14px; }
+  .big {
+    font: inherit; font-size: 22px; font-weight: 700; padding: 16px 36px;
+    border: 0; border-radius: 999px; background: var(--eye); color: #04202a; cursor: pointer;
+    box-shadow: 0 0 28px rgba(111, 243, 255, .45);
+  }
+
+  /* Settings */
+  #settings {
+    position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 20; display: none;
+    overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px);
+    background: rgba(3, 6, 14, .8);
+    -webkit-user-select: text; user-select: text;
+  }
+  #settings.show { display: block; }
+  .panel { max-width: 560px; margin: 0 auto; padding: 20px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); }
+  .panel h2 { margin: 0 0 4px; font-size: 22px; }
+  .panel label { display: block; margin: 18px 0 6px; font-size: 16px; font-weight: 600; }
+  .panel label span { color: var(--muted); font-weight: 400; }
+  .hint { margin-top: 6px; font-size: 14px; line-height: 1.4; color: var(--muted); }
+  textarea, select, input[type=number] {
+    width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--field); color: var(--text); font: inherit; font-size: 17px;
+    -webkit-user-select: text; user-select: text;
+  }
+  textarea { min-height: 120px; resize: vertical; line-height: 1.4; }
+  input[type=range] { width: 100%; accent-color: var(--eye); }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  .btn {
+    font: inherit; font-size: 16px; font-weight: 600; padding: 11px 16px; border-radius: 10px;
+    border: 1px solid var(--line); background: #16233f; color: var(--text); cursor: pointer;
+  }
+  .btn.primary { background: var(--eye); border-color: transparent; color: #04202a; }
+  .meter { position: relative; height: 14px; margin-top: 10px; border-radius: 7px; overflow: hidden; background: var(--field); border: 1px solid var(--line); }
+  .meter i { position: absolute; top: 0; bottom: 0; left: 0; width: 0; background: var(--go); transition: width .12s; }
+  .meter b { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; background: #fff; }
+  .panel label.check { display: flex; align-items: center; gap: 10px; }
+  .check input { width: 22px; height: 22px; margin: 0; }
+</style>
+</head>
+<body>
+  <video id="cam" playsinline muted autoplay></video>
+
+  <div id="face">
+    <svg id="svg" viewBox="30 0 340 300" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Robot face">
+      <defs>
+        <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="5" result="blur"/>
+          <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+      <circle id="dot" cx="200" cy="30" r="5"/>
+      <ellipse class="cheek" cx="92" cy="192" rx="24" ry="13"/>
+      <ellipse class="cheek" cx="308" cy="192" rx="24" ry="13"/>
+      <g filter="url(#glow)">
+        <g id="eyeL" transform="translate(130 130)">
+          <g class="eye-open">
+            <rect class="lens" x="-40" y="-52" width="80" height="104" rx="36"/>
+            <circle class="shine" cx="-15" cy="-27" r="9"/>
+          </g>
+          <path class="arc" d="M -36 14 Q 0 -38 36 14"/>
+        </g>
+        <g id="eyeR" transform="translate(270 130)">
+          <g class="eye-open">
+            <rect class="lens" x="-40" y="-52" width="80" height="104" rx="36"/>
+            <circle class="shine" cx="-15" cy="-27" r="9"/>
+          </g>
+          <path class="arc" d="M -36 14 Q 0 -38 36 14"/>
+        </g>
+        <path id="smile" d="M 178 232 Q 200 250 222 232"/>
+        <ellipse id="talk" cx="200" cy="238" rx="17" ry="6"/>
+      </g>
+      <g id="zzz">
+        <text x="300" y="74" font-size="22">z</text>
+        <text x="316" y="54" font-size="28">Z</text>
+        <text x="334" y="32" font-size="34">Z</text>
+      </g>
+    </svg>
+  </div>
+
+  <div id="caption" aria-live="polite"></div>
+
+  <div id="start">
+    <h1>Latha's Robot</h1>
+    <button class="big" id="bStart" type="button">Wake me up</button>
+    <p>Tap my face to say hi. Press and hold my face for 2 seconds to change what I say.</p>
+    <p class="small" id="startNote"></p>
+  </div>
+
+  <div id="settings" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+    <div class="panel">
+      <h2 id="setTitle">Robot settings</h2>
+      <div class="hint">Changes save on this device by themselves.</div>
+
+      <label for="fGreet">What I say when someone comes in</label>
+      <textarea id="fGreet"></textarea>
+      <div class="hint">One greeting per line. I pick a different one each time.</div>
+
+      <label for="fTap">What I say when someone taps me</label>
+      <textarea id="fTap"></textarea>
+
+      <label for="fVoice">Voice</label>
+      <select id="fVoice"></select>
+
+      <label for="fPitch">Voice pitch <span id="vPitch"></span></label>
+      <input type="range" id="fPitch" min="0.5" max="2" step="0.1">
+
+      <label for="fRate">Talking speed <span id="vRate"></span></label>
+      <input type="range" id="fRate" min="0.6" max="1.4" step="0.05">
+
+      <div class="row">
+        <button class="btn" id="bTestVoice" type="button">Test voice</button>
+        <button class="btn" id="bTestGreet" type="button">Test greeting</button>
+      </div>
+
+      <label for="fSens">Camera sensitivity <span id="vSens"></span></label>
+      <input type="range" id="fSens" min="1" max="10" step="1">
+      <div class="meter" aria-hidden="true"><i id="meterFill"></i><b></b></div>
+      <div class="hint" id="meterText"></div>
+
+      <label for="fRest">Wait between greetings (seconds)</label>
+      <input type="number" id="fRest" min="5" max="600" step="5" inputmode="numeric">
+
+      <label class="check"><input type="checkbox" id="fPreview"> Show what the camera sees</label>
+
+      <div class="hint">The camera only watches for movement. Nothing is recorded or sent anywhere.</div>
+
+      <div class="row" style="margin-top:20px">
+        <button class="btn primary" id="bDone" type="button">Done</button>
+        <button class="btn" id="bReset" type="button">Reset to start values</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+  const now = () => performance.now();
+
+  /* ---------- Settings (saved on this device only) ---------- */
+  const KEY = 'lathaRobot.settings.v1';
+  const DEFAULTS = {
+    greetings: [
+      "Welcome! I am Latha's robot!",
+      "Hello! Welcome in!",
+      "Hi there! So nice to see you!",
+      "Welcome! I'm Latha's robot. Have a wonderful day!"
+    ].join('\n'),
+    taps: [
+      "Hee hee! That tickles!",
+      "Boop! Hello, friend!",
+      "Hi! I am Latha's robot!"
+    ].join('\n'),
+    voice: '',
+    pitch: 1.3,
+    rate: 1,
+    sensitivity: 5,
+    rest: 20,
+    preview: false
+  };
+  let S = Object.assign({}, DEFAULTS);
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (saved && typeof saved === 'object') S = Object.assign({}, DEFAULTS, saved);
+  } catch (e) { /* storage blocked: use the start values */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } };
+  const toLines = (text) => String(text || '').split('\n').map((s) => s.trim()).filter(Boolean);
+  const threshold = () => 0.09 * Math.pow(0.8, clamp(Number(S.sensitivity) || 5, 1, 10) - 1);
+  const restMs = () => clamp(Number(S.rest) || DEFAULTS.rest, 5, 600) * 1000;
+  const applyPreview = () => document.body.classList.toggle('preview', !!S.preview);
+
+  /* ---------- Page parts ---------- */
+  const face = $('face'), caption = $('caption'), video = $('cam'), dot = $('dot');
+  const eyeL = $('eyeL'), eyeR = $('eyeR'), talk = $('talk'), zzz = $('zzz');
+
+  /* ---------- Robot state ---------- */
+  let mode = 'start';                       // start | awake | sleepy
+  let happy = false, speaking = false, settingsOpen = false;
+  let lookX = 0, lookY = 0, targetX = 0, targetY = 0;
+  let nextWander = 0, nextBlink = now() + 2500, blinkStart = -1, popAt = -1;
+  let lastMotionAt = now(), lastGreetAt = -1e9, lastLine = '';
+  const SLEEP_AFTER_MS = 2 * 60 * 1000;     // doze off after 2 minutes with nobody around
+
+  const setHappy = (on) => { happy = on; face.classList.toggle('happy', on); };
+  const setSpeaking = (on) => { speaking = on; face.classList.toggle('talking', on); };
+  const setMode = (m) => { mode = m; face.classList.toggle('sleepy', m === 'sleepy'); };
+
+  /* ---------- Caption ---------- */
+  let captionTimer = null;
+  function showCaption(text) {
+    clearTimeout(captionTimer);
+    caption.textContent = text;
+    caption.classList.add('show');
+  }
+  function hideCaptionSoon() {
+    clearTimeout(captionTimer);
+    captionTimer = setTimeout(() => caption.classList.remove('show'), 2500);
+  }
+
+  /* ---------- Voice (built into the phone or computer, free) ---------- */
+  const synth = ('speechSynthesis' in window) ? window.speechSynthesis : null;
+  let voices = [];
+  function loadVoices() {
+    if (!synth) return;
+    const list = synth.getVoices();
+    if (list && list.length && list.length !== voices.length) { voices = list; fillVoices(); }
+  }
+  function pickVoice() {
+    if (!voices.length) return null;
+    if (S.voice) {
+      const chosen = voices.find((v) => v.voiceURI === S.voice);
+      if (chosen) return chosen;
+    }
+    const english = voices.filter((v) => /^en([-_]|$)/i.test(v.lang));
+    const liked = ['Samantha', 'Aria', 'Jenny', 'Google US English', 'Karen', 'Moira', 'Daniel'];
+    for (const name of liked) {
+      const v = english.find((x) => x.name.indexOf(name) !== -1);
+      if (v) return v;
+    }
+    return english.find((v) => v.default) || english[0] || voices[0];
+  }
+
+  let sayToken = 0, speakTimer = null;
+  function say(text, done) {
+    const token = ++sayToken;
+    let finished = false;
+    const finish = () => {
+      if (finished || token !== sayToken) return;
+      finished = true;
+      clearTimeout(speakTimer);
+      setSpeaking(false);
+      hideCaptionSoon();
+      if (done) done();
+    };
+    clearTimeout(speakTimer);
+    showCaption(text);
+    setSpeaking(true);
+    if (!synth || typeof SpeechSynthesisUtterance === 'undefined') {
+      speakTimer = setTimeout(finish, 1500 + text.length * 60);
+      return;
+    }
+    if (synth.speaking || synth.pending) { try { synth.cancel(); } catch (e) { /* ignore */ } }
+    const u = new SpeechSynthesisUtterance(text);
+    const v = pickVoice();
+    if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = 'en-US'; }
+    u.pitch = clamp(Number(S.pitch) || 1, 0.5, 2);
+    u.rate = clamp(Number(S.rate) || 1, 0.6, 1.4);
+    u.volume = 1;
+    u.onend = finish;
+    u.onerror = finish;
+    // Safety net: some phones never report that speech ended.
+    speakTimer = setTimeout(finish, 3000 + (text.split(/\s+/).length * 550) / u.rate);
+    synth.speak(u);
+  }
+
+  /* ---------- What the robot does ---------- */
+  function pickLine(list) {
+    if (!list.length) return '';
+    let line = list[0];
+    for (let i = 0; i < 8; i++) {
+      line = list[Math.floor(Math.random() * list.length)];
+      if (line !== lastLine || list.length === 1) break;
+    }
+    lastLine = line;
+    return line;
+  }
+  function greet() {
+    const line = pickLine(toLines(S.greetings));
+    if (!line) return;
+    lastGreetAt = now();
+    setHappy(true);
+    say(line, () => { setHappy(false); lastGreetAt = now(); });
+  }
+  function giggle() {
+    const line = pickLine(toLines(S.taps));
+    if (!line) return;
+    setHappy(true);
+    say(line, () => { setHappy(false); lastGreetAt = now(); });
+  }
+  function wakeUp() {
+    if (mode !== 'awake') popAt = now();
+    setMode('awake');
+    lastMotionAt = now();
+  }
+  function someoneIsHere() {
+    if (mode === 'start' || settingsOpen) return;
+    if (mode === 'sleepy') wakeUp();
+    if (speaking || now() - lastGreetAt < restMs()) return;
+    greet();
+  }
+
+  /* ---------- Camera: notices movement, never records ---------- */
+  let stream = null, camReady = false, senseTimer = null;
+  const W = 64, H = 48;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  let prev = null, warmup = 0, streak = 0, motion = 0;
+
+  async function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showCaption("I can't use the camera here. Open me from my https link.");
+      return;
+    }
+    try {
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      stream = await openCamera();
+      video.srcObject = stream;
+      try { await video.play(); } catch (e) { /* muted video should still play */ }
+      camReady = true; prev = null; warmup = 0;
+      if (!senseTimer) senseTimer = setInterval(sense, 140);
+    } catch (e) {
+      camReady = false;
+      const name = (e && e.name) || '';
+      let msg = "I can't see. The camera didn't start" + (name ? ' (' + name + ').' : '.');
+      if (name === 'NotAllowedError' || name === 'SecurityError') msg = "I can't see. Please allow the camera, then reload me.";
+      else if (name === 'NotFoundError' || name === 'OverconstrainedError') msg = "I can't find a camera.";
+      else if (name === 'NotReadableError' || name === 'AbortError') msg = "I can't see. Another app may be using the camera. Close it, then reload me.";
+      showCaption(msg);
+    }
+  }
+  async function openCamera() {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15 } }
+      });
+    } catch (e) {
+      if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) throw e;
+      return navigator.mediaDevices.getUserMedia({ audio: false, video: true });   // simpler second try
+    }
+  }
+
+  function sense() {
+    if (!camReady || document.hidden || video.readyState < 2) return;
+    let px;
+    try {
+      ctx.drawImage(video, 0, 0, W, H);
+      px = ctx.getImageData(0, 0, W, H).data;
+    } catch (e) { return; }
+    const gray = new Uint8Array(W * H);
+    for (let i = 0, p = 0; i < gray.length; i++, p += 4) {
+      gray[i] = (px[p] * 77 + px[p + 1] * 150 + px[p + 2] * 29) >> 8;
+    }
+    if (!prev || warmup < 10) { prev = gray; warmup++; return; }   // let the camera settle first
+    let count = 0, sumX = 0, sumY = 0;
+    for (let i = 0; i < gray.length; i++) {
+      const d = gray[i] - prev[i];
+      if (d > 24 || d < -24) { count++; sumX += i % W; sumY += (i / W) | 0; }
+    }
+    prev = gray;
+    motion = count / gray.length;
+    const thr = threshold();
+    const moving = motion > thr;
+    dot.classList.toggle('on', moving);
+    if (moving) {
+      streak++;
+      // The camera sees a mirror image, so flip left/right to look toward the person.
+      targetX = clamp((0.5 - sumX / count / W) * 2.4, -1, 1);
+      targetY = clamp((sumY / count / H - 0.5) * 1.8, -1, 1);
+      lastMotionAt = now();
+      nextWander = now() + 2500;
+      if (streak >= 2) someoneIsHere();
+    } else {
+      streak = 0;
+    }
+    if (settingsOpen) $('meterFill').style.width = clamp((motion / thr) * 50, 0, 100).toFixed(0) + '%';
+  }
+
+  /* ---------- Animation: eyes, blinking, mouth, sleeping ---------- */
+  const EYE_L = { x: 130, y: 130 }, EYE_R = { x: 270, y: 130 };
+  function frame() {
+    const t = now();
+    if (mode === 'start') { targetX = 0; targetY = 0.2; }
+    else if (mode === 'sleepy') { targetX = 0; targetY = 0.35; }
+    else if (t > nextWander && t - lastMotionAt > 1500) {
+      if (Math.random() < 0.3) { targetX = 0; targetY = 0; }
+      else { targetX = rand(-0.8, 0.8); targetY = rand(-0.5, 0.5); }
+      nextWander = t + rand(1400, 4200);
+    }
+    lookX += (targetX - lookX) * 0.14;
+    lookY += (targetY - lookY) * 0.14;
+
+    let open = 1;
+    if (mode === 'start') open = 0.1;
+    else if (mode === 'sleepy') open = 0.16 + Math.sin(t / 900) * 0.03;
+    else if (!happy) {
+      if (blinkStart < 0 && t > nextBlink) blinkStart = t;
+      if (blinkStart >= 0) {
+        const k = (t - blinkStart) / 170;
+        if (k >= 1) { blinkStart = -1; nextBlink = t + (Math.random() < 0.18 ? 160 : rand(2200, 6000)); }
+        else open = k < 0.5 ? 1 - k * 1.84 : 0.08 + (k - 0.5) * 1.84;
+      }
+    }
+
+    let pop = 1;
+    if (popAt > 0 && t - popAt < 500) pop = 1 + 0.18 * Math.sin(((t - popAt) / 500) * Math.PI);
+
+    const ox = lookX * 36, oy = lookY * 22;
+    const sL = (1 - lookX * 0.07) * pop, sR = (1 + lookX * 0.07) * pop;
+    eyeL.setAttribute('transform', 'translate(' + (EYE_L.x + ox).toFixed(1) + ' ' + (EYE_L.y + oy).toFixed(1) + ') scale(' + sL.toFixed(3) + ' ' + (sL * open).toFixed(3) + ')');
+    eyeR.setAttribute('transform', 'translate(' + (EYE_R.x + ox).toFixed(1) + ' ' + (EYE_R.y + oy).toFixed(1) + ') scale(' + sR.toFixed(3) + ' ' + (sR * open).toFixed(3) + ')');
+
+    if (speaking) {
+      const m = 0.25 + Math.abs(Math.sin(t / 95)) * 0.55 + Math.abs(Math.sin(t / 37)) * 0.2;
+      talk.setAttribute('ry', (4 + m * 14).toFixed(1));
+    }
+    if (mode === 'sleepy') zzz.setAttribute('transform', 'translate(0 ' + (-((t / 70) % 24)).toFixed(1) + ')');
+
+    if (mode === 'awake' && !speaking && !settingsOpen && t - lastMotionAt > SLEEP_AFTER_MS) setMode('sleepy');
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  /* ---------- Touch: tap = giggle, hold 1.5 s = settings ---------- */
+  let pressTimer = null, pressing = false, pressX = 0, pressY = 0;
+  face.addEventListener('pointerdown', (e) => {
+    if (mode === 'start') return;
+    pressing = true; pressX = e.clientX; pressY = e.clientY;
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => { pressing = false; openSettings(); }, 1500);
+  });
+  face.addEventListener('pointermove', (e) => {
+    if (pressing && Math.hypot(e.clientX - pressX, e.clientY - pressY) > 24) { pressing = false; clearTimeout(pressTimer); }
+  });
+  face.addEventListener('pointerup', () => {
+    if (!pressing) return;
+    pressing = false; clearTimeout(pressTimer);
+    if (mode === 'sleepy') wakeUp();
+    if (!speaking) giggle();
+  });
+  face.addEventListener('pointercancel', () => { pressing = false; clearTimeout(pressTimer); });
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  /* ---------- Keep the screen on and the camera running ---------- */
+  let wakeLock = null;
+  async function keepScreenOn() {
+    if (!('wakeLock' in navigator) || wakeLock) return;
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } catch (e) { wakeLock = null; }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || mode === 'start') return;
+    keepScreenOn();
+    const live = stream && stream.getVideoTracks().some((t) => t.readyState === 'live');
+    if (!live) startCamera();
+  });
+
+  /* ---------- Start button ---------- */
+  $('bStart').addEventListener('click', () => {
+    $('start').style.display = 'none';
+    wakeUp();
+    setHappy(true);
+    lastGreetAt = now();
+    say('Hello! I am awake!', () => { setHappy(false); lastGreetAt = now(); });   // first speech must come from a tap on iPhones
+    startCamera();
+    keepScreenOn();
+  });
+
+  /* ---------- Settings screen ---------- */
+  const F = {
+    greet: $('fGreet'), tap: $('fTap'), voice: $('fVoice'), pitch: $('fPitch'),
+    rate: $('fRate'), sens: $('fSens'), rest: $('fRest'), preview: $('fPreview')
+  };
+  function fillVoices() {
+    const sel = F.voice, want = S.voice;
+    sel.textContent = '';
+    const auto = document.createElement('option');
+    auto.value = ''; auto.textContent = 'Automatic (a clear English voice)';
+    sel.appendChild(auto);
+    const isEn = (v) => /^en([-_]|$)/i.test(v.lang);
+    voices.slice()
+      .sort((a, b) => (isEn(b) - isEn(a)) || a.name.localeCompare(b.name))
+      .forEach((v) => {
+        const o = document.createElement('option');
+        o.value = v.voiceURI;
+        o.textContent = v.name + ' (' + v.lang + ')';
+        sel.appendChild(o);
+      });
+    sel.value = want;
+    if (sel.value !== want) sel.value = '';
+  }
+  function showNumbers() {
+    $('vPitch').textContent = Number(S.pitch).toFixed(1);
+    $('vRate').textContent = Number(S.rate).toFixed(2);
+    $('vSens').textContent = S.sensitivity + ' of 10';
+  }
+  function fillForm() {
+    F.greet.value = S.greetings; F.tap.value = S.taps;
+    F.pitch.value = S.pitch; F.rate.value = S.rate; F.sens.value = S.sensitivity;
+    F.rest.value = S.rest; F.preview.checked = !!S.preview;
+    fillVoices(); showNumbers();
+    $('meterText').textContent = camReady
+      ? 'Green bar = movement right now. I say hello when it passes the white line.'
+      : "The camera isn't on, so I can't sense movement yet.";
+  }
+  function readForm() {
+    S.greetings = F.greet.value; S.taps = F.tap.value; S.voice = F.voice.value;
+    S.pitch = Number(F.pitch.value); S.rate = Number(F.rate.value); S.sensitivity = Number(F.sens.value);
+    const r = parseInt(F.rest.value, 10);
+    S.rest = isNaN(r) ? DEFAULTS.rest : clamp(r, 5, 600);
+    S.preview = F.preview.checked;
+    applyPreview(); showNumbers(); save();
+  }
+  Object.values(F).forEach((el) => { el.addEventListener('input', readForm); el.addEventListener('change', readForm); });
+  F.rest.addEventListener('change', () => { F.rest.value = S.rest; });
+
+  function openSettings() {
+    settingsOpen = true;
+    if (synth && (synth.speaking || synth.pending)) { try { synth.cancel(); } catch (e) { /* ignore */ } }
+    fillForm();
+    $('settings').classList.add('show');
+  }
+  function closeSettings() {
+    readForm();
+    settingsOpen = false;
+    $('settings').classList.remove('show');
+    lastMotionAt = now();
+    lastGreetAt = now();   // don't greet the person who just closed settings
+  }
+  $('bDone').addEventListener('click', closeSettings);
+  $('bReset').addEventListener('click', () => {
+    if (!window.confirm('Put all settings back to the start values?')) return;
+    S = Object.assign({}, DEFAULTS); save(); fillForm(); applyPreview();
+  });
+  $('bTestVoice').addEventListener('click', () => say('Hello! This is my voice.'));
+  $('bTestGreet').addEventListener('click', () => {
+    readForm();
+    const line = pickLine(toLines(S.greetings));
+    if (line) say(line);
+  });
+
+  /* ---------- Start up ---------- */
+  applyPreview();
+  if (synth) {
+    loadVoices();
+    if ('onvoiceschanged' in synth) synth.onvoiceschanged = loadVoices;
+    [300, 1200, 3000].forEach((ms) => setTimeout(loadVoices, ms));
+  }
+  if (!window.isSecureContext) {
+    $('startNote').textContent = 'Heads up: open me from my https link, or the camera will not work.';
+  }
+})();
+</script>
+</body>
+</html>
