@@ -271,9 +271,9 @@
       "Hi! I am Latha's robot!"
     ].join('\n'),
     voice: '',
-    pitch: 1.7,          // high = kid / teen robot girl
-    rate: 1.05,
-    voiceStyle: 2,       // 2 = kid robot girl voice (12/2)
+    pitch: 0.6,          // low = deep, strong robot voice
+    rate: 0.95,
+    voiceStyle: 3,       // 3 = deep male robot voice (12/2)
     sensitivity: 5,
     rest: 20,
     preview: false,
@@ -286,7 +286,7 @@
     if (saved && typeof saved === 'object') S = Object.assign({}, DEFAULTS, saved);
   } catch (e) { /* storage blocked: use the start values */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } };
-  // One-time switch to the kid robot girl voice; keeps the saved greetings and other settings.
+  // One-time switch to the newest voice style; keeps the saved greetings and other settings.
   if (S.voiceStyle !== DEFAULTS.voiceStyle) {
     S.voice = ''; S.pitch = DEFAULTS.pitch; S.rate = DEFAULTS.rate; S.voiceStyle = DEFAULTS.voiceStyle;
     save();
@@ -340,8 +340,8 @@
     }
     const english = voices.filter((v) => /^en([-_]|$)/i.test(v.lang));
     const us = english.filter((v) => /^en[-_]us$/i.test(v.lang));
-    // Robot-sounding female voices first (iPhone), then clear female voices (iPhone, Windows, Chrome).
-    const liked = ['Flo', 'Sandy', 'Shelley', 'Kathy', 'Samantha', 'Zira', 'Aria', 'Jenny', 'Google US English', 'Karen', 'Moira'];
+    // Deep, robot-sounding male voices first (iPhone), then deep male voices (iPhone, Windows, Chrome).
+    const liked = ['Rocko', 'Ralph', 'Fred', 'Zarvox', 'Reed', 'Aaron', 'Daniel', 'Arthur', 'Guy', 'Christopher', 'David', 'Mark', 'Google UK English Male'];
     const byName = (list, name) => list.find((x) => x.name === name || x.name.indexOf(name + ' ') === 0);
     for (const name of liked) {
       const v = byName(us, name) || byName(english, name) || english.find((x) => x.name.indexOf(name) !== -1);
@@ -519,8 +519,8 @@
   function systemPrompt() {
     const when = new Date().toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
     const parts = [
-      "You are Latha's robot: a small, cute robot girl who lives by the front door of Latha's home and greets the people who come in.",
-      'You talk like a cheerful, curious kid robot.',
+      "You are Latha's robot: a small robot who lives by the front door of Latha's home and greets the people who come in.",
+      'You talk like a strong, confident robot with a big, friendly heart.',
       'Everything you write is spoken aloud by a robot voice, so answer in one or two short sentences (under 35 words), in plain words, with no emojis, lists or symbols.',
       'Be warm, playful and kind, and keep everything family-friendly.',
       "About you: Latha built you from an old iPhone. Your camera only notices movement. You can't move, you can't see faces, and you don't remember people after they leave.",
@@ -812,7 +812,7 @@
     const sel = F.voice, want = S.voice;
     sel.textContent = '';
     const auto = document.createElement('option');
-    auto.value = ''; auto.textContent = 'Automatic (kid robot girl)';
+    auto.value = ''; auto.textContent = 'Automatic (deep robot voice)';
     sel.appendChild(auto);
     const isEn = (v) => /^en([-_]|$)/i.test(v.lang);
     voices.slice()
