@@ -83,6 +83,15 @@
   }
   #caption.show { opacity: 1; transform: none; }
 
+  /* Ears log: shows each listening step on screen, for finding problems (Settings checkbox) */
+  #debugLog {
+    position: fixed; left: 8px; right: 8px; top: calc(env(safe-area-inset-top) + 8px); z-index: 4;
+    display: none; margin: 0; padding: 6px 8px; max-height: 46vh; overflow: hidden; border-radius: 8px;
+    font: 11px/1.35 ui-monospace, Menlo, Consolas, monospace; color: #bff6ff; background: rgba(0, 0, 0, .6);
+    white-space: pre-wrap; pointer-events: none;
+  }
+  body.debug #debugLog { display: block; }
+
   /* Ask box: used when the phone won't let the page listen; the keyboard's microphone types the words */
   #askBar {                       /* at the top, so the keyboard never covers it */
     position: fixed; left: 12px; right: 12px; z-index: 15; display: none; gap: 8px;
@@ -186,6 +195,7 @@
   </div>
 
   <div id="caption" aria-live="polite"></div>
+  <pre id="debugLog" aria-hidden="true"></pre>
 
   <form id="askBar" autocomplete="off">
     <input id="askBox" type="text" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" placeholder="Tap the keyboard's mic, or type">
@@ -245,6 +255,7 @@
       </select>
       <div class="hint">If my ears don't work on this phone, I switch to the keyboard by myself.</div>
       <label class="check"><input type="checkbox" id="fHands"> Listen by myself after I greet someone or answer (no tap)</label>
+      <label class="check"><input type="checkbox" id="fDebug"> Show what my ears are doing (for fixing problems)</label>
 
       <label for="fKey">Thinking key <span>(Claude API key)</span></label>
       <input type="password" id="fKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the key here">
@@ -304,6 +315,7 @@
     preview: false,
     listen: 'ears',      // 'ears' = the page listens; 'keyboard' = ask box + the keyboard's microphone
     handsFree: true,     // after a greeting or an answer, listen by myself for a few seconds (no tap)
+    debug: false,        // show the ears log on screen
     earsRetry: 1,        // 1 = went back to 'ears' once after Speech Recognition was turned on (12/2)
     daily: 100,          // most Claude answers per day (keeps use far inside the free monthly credits)
     people: ''           // "Name - friendly notes", one per line (stays on this phone; sent to Claude only when talking)
@@ -323,6 +335,13 @@
   // One-time: try my own ears again (Speech Recognition for Safari was turned on after I switched to the keyboard).
   if (savedRaw && savedRaw.earsRetry !== DEFAULTS.earsRetry) { S.listen = 'ears'; S.earsRetry = DEFAULTS.earsRetry; save(); }
   const toLines = (text) => String(text || '').split('\n').map((s) => s.trim()).filter(Boolean);
+  const LOG = [], T0 = now();
+  function log(msg) {                       // the ears log (kept in memory only, last 30 steps)
+    LOG.push(((now() - T0) / 1000).toFixed(1) + 's  ' + msg);
+    if (LOG.length > 30) LOG.shift();
+    if (S.debug) { const el = $('debugLog'); if (el) el.textContent = LOG.join('\n'); }
+  }
+  const applyDebug = () => { document.body.classList.toggle('debug', !!S.debug); if (S.debug) $('debugLog').textContent = LOG.join('\n'); };
   const threshold = () => 0.09 * Math.pow(0.8, clamp(Number(S.sensitivity) || 5, 1, 10) - 1);
   const restMs = () => clamp(Number(S.rest) || DEFAULTS.rest, 5, 600) * 1000;
   const applyPreview = () => document.body.classList.toggle('preview', !!S.preview);
@@ -394,6 +413,7 @@
       if (done) done();
     };
     clearTimeout(speakTimer);
+    log('say: "' + String(text).slice(0, 32) + '"');
     showCaption(text);
     setSpeaking(true);
     if (!synth || typeof SpeechSynthesisUtterance === 'undefined') {
@@ -485,7 +505,8 @@
   const canTalk = () => !!getKey();
   const useKeyboard = () => S.listen === 'keyboard' || !SR;
   function setAudioSession(type) {
-    try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) { /* not supported */ }
+    // Turned off 12/2: changing the iPhone's audio mode right before listening may cut the mic off ("aborted").
+    log('(audio mode left alone: ' + type + ')');
   }
 
   let listening = false, thinking = false, rec = null, heard = '', recError = '';
@@ -495,15 +516,19 @@
   // Hands-free: after I greet someone or answer, I listen by myself for a few seconds.
   const handsFreeOn = () => !!S.handsFree && canTalk() && !useKeyboard() && !autoBlocked;
   function maybeAutoListen() {
-    if (!handsFreeOn() || mode !== 'awake' || settingsOpen || askOpen || listening || thinking || speaking) return;
-    startListening(true);
+    if (!handsFreeOn()) { log('no hands-free: ' + (!S.handsFree ? 'turned off' : !canTalk() ? 'no key' : useKeyboard() ? 'keyboard mode' : 'phone needs a tap')); return; }
+    setTimeout(() => {                                // let the voice fully finish first, so the mic isn't cut off
+      if (mode !== 'awake' || settingsOpen || askOpen || listening || thinking || speaking) { log('hands-free skipped (busy)'); return; }
+      startListening(true);
+    }, 700);
   }
 
   function startListening(auto) {                   // a tap always works; without a tap, some phones say no
-    if (!SR) return false;
-    if (synth && (synth.speaking || synth.pending)) { try { synth.cancel(); } catch (e) { /* ignore */ } }
+    if (!SR) { log('no ears in this browser'); return false; }
+    if (synth && (synth.speaking || synth.pending)) { log('stop talking to listen'); try { synth.cancel(); } catch (e) { /* ignore */ } }
     sayToken++; clearTimeout(speakTimer); setSpeaking(false); setHappy(false);
     heard = ''; recError = ''; autoListen = !!auto;
+    log('listen start (' + (auto ? 'by myself' : 'tap') + ')');
     let r;
     try {
       r = new SR();
@@ -514,26 +539,32 @@
     } catch (e) { rec = null; return false; }
     rec = r;
     const status = (text) => { if (rec === r && listening && !heard) showCaption(text); };
-    r.onaudiostart = () => status("I'm listening... (mic is on)");
-    r.onsoundstart = () => status("I'm listening... (I hear sound)");
-    r.onspeechstart = () => status("I'm listening... (I hear talking)");
+    r.onstart = () => log('ears on');
+    r.onaudiostart = () => { log('mic on'); status("I'm listening... (mic is on)"); };
+    r.onsoundstart = () => { log('hear sound'); status("I'm listening... (I hear sound)"); };
+    r.onspeechstart = () => { log('hear talking'); status("I'm listening... (I hear talking)"); };
+    r.onspeechend = () => log('talking stopped');
+    r.onaudioend = () => log('mic off');
     r.onresult = (ev) => {
       if (rec !== r) return;
       let text = '';
       for (let i = 0; i < ev.results.length; i++) text += ev.results[i][0].transcript;
       heard = text.trim();
+      log('words: "' + heard.slice(0, 40) + '"');
       if (heard) showCaption('"' + heard + '"');
       clearTimeout(silenceTimer);
       silenceTimer = setTimeout(stopListening, 1600);   // a short pause = done talking
     };
     r.onerror = (ev) => {
+      log('ERROR ' + ((ev && ev.error) || '?') + (ev && ev.message ? ': ' + ev.message : '') + (rec !== r ? ' (old)' : ''));
       if (rec !== r) return;
       recError = (ev && ev.error) || 'error';
       if (listening) showCaption('Listening problem: ' + recError);
     };
-    r.onend = () => { if (rec === r) onListenEnd(); };
+    r.onend = () => { log('ears off' + (rec !== r ? ' (old)' : '')); if (rec === r) onListenEnd(); };
     setAudioSession('play-and-record');
     try { r.start(); } catch (e) {
+      log('start refused: ' + ((e && (e.name + ' ' + e.message)) || e));
       rec = null; setAudioSession('auto');
       if (auto) autoBlocked = true;                     // this phone wants a tap first
       return false;
@@ -551,10 +582,11 @@
     clearTimeout(listenTimer); clearTimeout(silenceTimer);
     if (rec && listening) {
       const r = rec;
+      log('stop listening');
       try { r.stop(); } catch (e) { /* ignore */ }
       clearTimeout(endGuard);
       endGuard = setTimeout(() => {                    // some phones never report the end: finish anyway
-        if (listening && rec === r) { try { r.abort(); } catch (e) { /* ignore */ } onListenEnd(); }
+        if (listening && rec === r) { log('end never came: finishing'); try { r.abort(); } catch (e) { /* ignore */ } onListenEnd(); }
       }, 2500);
     }
   }
@@ -706,8 +738,10 @@
     while (convo.length && convo[0].role !== 'user') convo.shift();
     thinking = true;
     showCaption('Hmm, let me think...');
+    log('thinking...');
     let answer = '', kind = '';
     try { answer = await askClaude(key, convo); } catch (e) { kind = (e && e.kind) || 'other'; }
+    log(answer ? 'answer came' : 'brain problem: ' + kind);
     thinking = false; lastMotionAt = now(); lastTalkAt = now();
     if (answer) {
       countAnswer();
@@ -865,6 +899,7 @@
   face.addEventListener('click', () => {
     if (!tapReady || mode === 'start' || settingsOpen) { tapReady = false; return; }
     tapReady = false;
+    log('tap' + (listening ? ' (was listening)' : '') + (speaking ? ' (was talking)' : '') + (thinking ? ' (was thinking)' : ''));
     if (mode === 'sleepy') wakeUp();
     if (askOpen) { closeAskBar(); hideCaptionSoon(); return; }   // tap the face again = never mind
     if (listening) { stopListening(); return; }   // tap again = "I'm done talking"
@@ -909,7 +944,7 @@
   const F = {
     greet: $('fGreet'), tap: $('fTap'), voice: $('fVoice'), pitch: $('fPitch'),
     rate: $('fRate'), sens: $('fSens'), rest: $('fRest'), preview: $('fPreview'),
-    daily: $('fDaily'), people: $('fPeople'), listen: $('fListen'), hands: $('fHands')
+    daily: $('fDaily'), people: $('fPeople'), listen: $('fListen'), hands: $('fHands'), debug: $('fDebug')
   };
   function fillVoices() {
     const sel = F.voice, want = S.voice;
@@ -938,7 +973,7 @@
     F.greet.value = S.greetings; F.tap.value = S.taps;
     F.pitch.value = S.pitch; F.rate.value = S.rate; F.sens.value = S.sensitivity;
     F.rest.value = S.rest; F.preview.checked = !!S.preview;
-    F.daily.value = S.daily; F.people.value = S.people || ''; F.listen.value = useKeyboard() ? 'keyboard' : 'ears'; F.hands.checked = !!S.handsFree;
+    F.daily.value = S.daily; F.people.value = S.people || ''; F.listen.value = useKeyboard() ? 'keyboard' : 'ears'; F.hands.checked = !!S.handsFree; F.debug.checked = !!S.debug;
     fillVoices(); showNumbers(); showTalkStatus();
     $('meterText').textContent = camReady
       ? 'Green bar = movement right now. I say hello when it passes the white line.'
@@ -955,8 +990,9 @@
     S.people = F.people.value;
     S.listen = F.listen.value === 'keyboard' ? 'keyboard' : 'ears';
     S.handsFree = F.hands.checked;
+    S.debug = F.debug.checked;
     if (S.listen === 'ears') autoBlocked = false;      // let me try hands-free again
-    applyPreview(); showNumbers(); save();
+    applyPreview(); applyDebug(); showNumbers(); save();
   }
   Object.values(F).forEach((el) => { el.addEventListener('input', readForm); el.addEventListener('change', readForm); });
   F.rest.addEventListener('change', () => { F.rest.value = S.rest; });
@@ -1031,7 +1067,13 @@
   });
 
   /* ---------- Start up ---------- */
+  try {                                      // ?debug=1 turns the ears log on, ?debug=0 turns it off
+    const d = new URLSearchParams(location.search).get('debug');
+    if (d === '1' || d === '0') { S.debug = d === '1'; save(); }
+  } catch (e) { /* ignore */ }
   applyPreview();
+  applyDebug();
+  log('page ready: ears=' + (SR ? 'yes' : 'no') + ', mode=' + S.listen + ', hands-free=' + (S.handsFree ? 'on' : 'off') + ', key=' + (getKey() ? 'yes' : 'no'));
   if (synth) {
     loadVoices();
     if ('onvoiceschanged' in synth) synth.onvoiceschanged = loadVoices;
