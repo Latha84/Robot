@@ -246,8 +246,9 @@
       "Hi! I am Latha's robot!"
     ].join('\n'),
     voice: '',
-    pitch: 1.3,
-    rate: 1,
+    pitch: 1.7,          // high = kid / teen robot girl
+    rate: 1.05,
+    voiceStyle: 2,       // 2 = kid robot girl voice (12/2)
     sensitivity: 5,
     rest: 20,
     preview: false
@@ -258,6 +259,11 @@
     if (saved && typeof saved === 'object') S = Object.assign({}, DEFAULTS, saved);
   } catch (e) { /* storage blocked: use the start values */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } };
+  // One-time switch to the kid robot girl voice; keeps the saved greetings and other settings.
+  if (S.voiceStyle !== DEFAULTS.voiceStyle) {
+    S.voice = ''; S.pitch = DEFAULTS.pitch; S.rate = DEFAULTS.rate; S.voiceStyle = DEFAULTS.voiceStyle;
+    save();
+  }
   const toLines = (text) => String(text || '').split('\n').map((s) => s.trim()).filter(Boolean);
   const threshold = () => 0.09 * Math.pow(0.8, clamp(Number(S.sensitivity) || 5, 1, 10) - 1);
   const restMs = () => clamp(Number(S.rest) || DEFAULTS.rest, 5, 600) * 1000;
@@ -306,9 +312,12 @@
       if (chosen) return chosen;
     }
     const english = voices.filter((v) => /^en([-_]|$)/i.test(v.lang));
-    const liked = ['Samantha', 'Aria', 'Jenny', 'Google US English', 'Karen', 'Moira', 'Daniel'];
+    const us = english.filter((v) => /^en[-_]us$/i.test(v.lang));
+    // Robot-sounding female voices first (iPhone), then clear female voices (iPhone, Windows, Chrome).
+    const liked = ['Flo', 'Sandy', 'Shelley', 'Kathy', 'Samantha', 'Zira', 'Aria', 'Jenny', 'Google US English', 'Karen', 'Moira'];
+    const byName = (list, name) => list.find((x) => x.name === name || x.name.indexOf(name + ' ') === 0);
     for (const name of liked) {
-      const v = english.find((x) => x.name.indexOf(name) !== -1);
+      const v = byName(us, name) || byName(english, name) || english.find((x) => x.name.indexOf(name) !== -1);
       if (v) return v;
     }
     return english.find((v) => v.default) || english[0] || voices[0];
@@ -563,7 +572,7 @@
     const sel = F.voice, want = S.voice;
     sel.textContent = '';
     const auto = document.createElement('option');
-    auto.value = ''; auto.textContent = 'Automatic (a clear English voice)';
+    auto.value = ''; auto.textContent = 'Automatic (kid robot girl)';
     sel.appendChild(auto);
     const isEn = (v) => /^en([-_]|$)/i.test(v.lang);
     voices.slice()
