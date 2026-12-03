@@ -2,7 +2,9 @@
 <!--
   Latha's Robot: a talking greeter robot face.
   Open it on a phone (from an https link) or on a computer with a webcam.
-  The camera only watches for movement. Nothing is recorded or sent anywhere.
+  The camera only watches for movement. Nothing from the camera is recorded or sent anywhere.
+  Talking back: tap the face, speak, and the words (text only) go to Claude for a short answer.
+  The Claude API key is typed into Settings on the phone and saved there only. It is never in this file.
 -->
 <html lang="en">
 <head>
@@ -66,6 +68,8 @@
   #face.sleepy #zzz { opacity: .9; }
   #dot { fill: var(--line); transition: fill .2s; }
   #dot.on { fill: var(--go); }
+  #dot.listen { fill: #6fb6ff; animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
 
   /* What the robot says, written on screen */
   #caption {
@@ -108,7 +112,8 @@
   .panel label { display: block; margin: 18px 0 6px; font-size: 16px; font-weight: 600; }
   .panel label span { color: var(--muted); font-weight: 400; }
   .hint { margin-top: 6px; font-size: 14px; line-height: 1.4; color: var(--muted); }
-  textarea, select, input[type=number] {
+  .panel h3 { margin: 30px 0 0; font-size: 19px; }
+  textarea, select, input[type=number], input[type=password] {
     width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
     background: var(--field); color: var(--text); font: inherit; font-size: 17px;
     -webkit-user-select: text; user-select: text;
@@ -173,7 +178,7 @@
   <div id="start">
     <h1>Latha's Robot</h1>
     <button class="big" id="bStart" type="button">Wake me up</button>
-    <p>Tap my face to say hi. Press and hold my face for 2 seconds to change what I say.</p>
+    <p>Tap my face to talk to me. Press and hold my face for 2 seconds for my settings.</p>
     <p class="small" id="startNote"></p>
   </div>
 
@@ -213,7 +218,27 @@
 
       <label class="check"><input type="checkbox" id="fPreview"> Show what the camera sees</label>
 
-      <div class="hint">The camera only watches for movement. Nothing is recorded or sent anywhere.</div>
+      <h3>Talking back</h3>
+      <div class="hint" id="talkStatus"></div>
+
+      <label for="fKey">Thinking key <span>(Claude API key)</span></label>
+      <input type="password" id="fKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the key here">
+      <div class="hint">The key stays on this phone only, and I never show it again after you save it.</div>
+      <div class="row">
+        <button class="btn" id="bSaveKey" type="button">Save key</button>
+        <button class="btn" id="bTestBrain" type="button">Test my brain</button>
+        <button class="btn" id="bRemoveKey" type="button">Remove key</button>
+      </div>
+
+      <label for="fDaily">Most answers per day</label>
+      <input type="number" id="fDaily" min="1" max="500" step="1" inputmode="numeric">
+      <div class="hint" id="dailyText"></div>
+
+      <label for="fPeople">People I know</label>
+      <textarea id="fPeople" placeholder="Priya - loves gardening, just got a puppy named Max"></textarea>
+      <div class="hint">One person per line: name, a dash, then a few friendly notes. When someone tells me their name, I can ask how things are going. Keep it light: hobbies and good news, nothing private.</div>
+
+      <div class="hint" style="margin-top:22px">The camera only watches for movement, and its pictures never leave this phone. When someone talks to me, Apple's speech service turns the words into text. Only that text, plus your notes about people, goes to Claude so I can answer.</div>
 
       <div class="row" style="margin-top:20px">
         <button class="btn primary" id="bDone" type="button">Done</button>
@@ -251,7 +276,9 @@
     voiceStyle: 2,       // 2 = kid robot girl voice (12/2)
     sensitivity: 5,
     rest: 20,
-    preview: false
+    preview: false,
+    daily: 100,          // most Claude answers per day (keeps use far inside the free monthly credits)
+    people: ''           // "Name - friendly notes", one per line (stays on this phone; sent to Claude only when talking)
   };
   let S = Object.assign({}, DEFAULTS);
   try {
@@ -368,8 +395,9 @@
     return line;
   }
   function greet() {
-    const line = pickLine(toLines(S.greetings));
+    let line = pickLine(toLines(S.greetings));
     if (!line) return;
+    if (canTalk() && !brainRest()) line += ' Tap my face to talk to me!';
     lastGreetAt = now();
     setHappy(true);
     say(line, () => { setHappy(false); lastGreetAt = now(); });
@@ -388,8 +416,208 @@
   function someoneIsHere() {
     if (mode === 'start' || settingsOpen) return;
     if (mode === 'sleepy') wakeUp();
-    if (speaking || now() - lastGreetAt < restMs()) return;
+    if (speaking || listening || thinking || now() - lastGreetAt < restMs()) return;
     greet();
+  }
+
+  /* ---------- Talking back: listen, think with Claude, answer out loud ---------- */
+  const MODEL = 'claude-haiku-5-5';                 // the cheapest, fastest Claude model
+  const KEY_API = 'lathaRobot.apiKey';              // saved on this phone only
+  const KEY_DAY = 'lathaRobot.today';               // answers used today
+  const KEY_REST = 'lathaRobot.brainRest';          // pause after "no credits" or "bad key"
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  const load = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+  const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ignore */ } };
+  const unstore = (k) => { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } };
+  let memKey = '';                                  // used only if the phone blocks storage
+  const getKey = () => { try { return localStorage.getItem(KEY_API) || memKey; } catch (e) { return memKey; } };
+  function setKey(v) {
+    memKey = v;
+    try { if (v) localStorage.setItem(KEY_API, v); else localStorage.removeItem(KEY_API); } catch (e) { /* ignore */ }
+  }
+  function dayStr(add) {
+    const d = new Date(); d.setDate(d.getDate() + (add || 0));
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  const dailyLimit = () => clamp(parseInt(S.daily, 10) || DEFAULTS.daily, 1, 500);
+  function usedToday() { const d = load(KEY_DAY); return d && d.day === dayStr(0) ? (d.n || 0) : 0; }
+  function countAnswer() { store(KEY_DAY, { day: dayStr(0), n: usedToday() + 1 }); }
+  function setBrainRest(why) { store(KEY_REST, { why: why, until: dayStr(1) }); }
+  function brainRest() {
+    const r = load(KEY_REST);
+    if (!r) return '';
+    if (r.why === 'key') return 'key';                              // stays until a new key is saved
+    if (r.why === 'credits' && dayStr(0) < r.until) return 'credits'; // try again tomorrow
+    unstore(KEY_REST);
+    return '';
+  }
+  const canTalk = () => !!SR && !!getKey();
+  function setAudioSession(type) {
+    try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) { /* not supported */ }
+  }
+
+  let listening = false, thinking = false, rec = null, heard = '', recError = '';
+  let listenTimer = null, silenceTimer = null, convo = [], lastTalkAt = -1e9;
+
+  function startListening() {                       // must run inside the tap, or iPhones say no
+    if (!SR) return false;
+    if (synth && (synth.speaking || synth.pending)) { try { synth.cancel(); } catch (e) { /* ignore */ } }
+    sayToken++; clearTimeout(speakTimer); setSpeaking(false); setHappy(false);
+    heard = ''; recError = '';
+    try {
+      rec = new SR();
+      rec.lang = 'en-US';
+      rec.interimResults = true;
+      rec.continuous = false;
+      rec.maxAlternatives = 1;
+    } catch (e) { rec = null; return false; }
+    rec.onresult = (ev) => {
+      let text = '';
+      for (let i = 0; i < ev.results.length; i++) text += ev.results[i][0].transcript;
+      heard = text.trim();
+      if (heard) showCaption('"' + heard + '"');
+      clearTimeout(silenceTimer);
+      silenceTimer = setTimeout(stopListening, 1600);   // a short pause = done talking
+    };
+    rec.onerror = (ev) => { recError = (ev && ev.error) || 'error'; };
+    rec.onend = onListenEnd;
+    setAudioSession('auto');
+    try { rec.start(); } catch (e) { rec = null; setAudioSession('playback'); return false; }
+    listening = true;
+    dot.classList.add('listen');
+    showCaption("I'm listening...");
+    targetX = 0; targetY = -0.2; nextWander = now() + 10000;
+    clearTimeout(listenTimer);
+    listenTimer = setTimeout(stopListening, 9000);       // never listen longer than 9 seconds
+    return true;
+  }
+  function stopListening() {
+    clearTimeout(listenTimer); clearTimeout(silenceTimer);
+    if (rec && listening) { try { rec.stop(); } catch (e) { /* ignore */ } }
+  }
+  function onListenEnd() {
+    clearTimeout(listenTimer); clearTimeout(silenceTimer);
+    const was = listening;
+    listening = false; rec = null;
+    dot.classList.remove('listen');
+    setAudioSession('playback');
+    if (!was) return;
+    lastMotionAt = now();
+    if (heard) { think(heard); return; }
+    if (recError === 'not-allowed' || recError === 'service-not-allowed') {
+      say("I can't hear you. Please allow the microphone, and turn on Dictation in the iPhone settings.");
+    } else if (recError === 'network') {
+      say("I can't hear right now. Is the Wi-Fi on?");
+    } else {
+      say("I didn't hear anything. Tap me and try again!");
+    }
+  }
+
+  function peopleNotes() {
+    return toLines(S.people).slice(0, 40).map((l) => '- ' + l.slice(0, 200)).join('\n');
+  }
+  function systemPrompt() {
+    const when = new Date().toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const parts = [
+      "You are Latha's robot: a small, cute robot girl who lives by the front door of Latha's home and greets the people who come in.",
+      'You talk like a cheerful, curious kid robot.',
+      'Everything you write is spoken aloud by a robot voice, so answer in one or two short sentences (under 35 words), in plain words, with no emojis, lists or symbols.',
+      'Be warm, playful and kind, and keep everything family-friendly.',
+      "About you: Latha built you from an old iPhone. Your camera only notices movement. You can't move, you can't see faces, and you don't remember people after they leave.",
+      'If someone asks how you think, say that Claude, an AI made by Anthropic, helps you think.',
+      'Different people may take turns talking to you. If someone gives a new name, treat them as a new person. If you don\'t know who you are talking to, you can ask their name in a friendly way.',
+      "Don't ask for private details like addresses or phone numbers, and don't repeat any that people share.",
+      "If you don't know something, say so in a fun way. Never pretend you can do things you can't, like opening the door or calling someone.",
+      'Right now it is ' + when + '.'
+    ];
+    const notes = peopleNotes();
+    if (notes) {
+      parts.push('Here are notes from Latha about friends and family you may meet. Use a person\'s notes only after they tell you their name, and only to be friendly, like asking how something from their notes is going. Never read the notes out, and never tell one person what the notes say about someone else.\n' + notes);
+    }
+    return parts.join(' ');
+  }
+  function cleanForSpeech(text, stop) {
+    let t = String(text || '')
+      .replace(/[*_#`>~|]/g, '')
+      .replace(/\p{Extended_Pictographic}/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (stop === 'max_tokens') {                       // cut a cut-off answer at its last full sentence
+      const cut = Math.max(t.lastIndexOf('. '), t.lastIndexOf('! '), t.lastIndexOf('? '));
+      if (cut > 20) t = t.slice(0, cut + 1);
+    }
+    return t;
+  }
+  async function askClaude(key, messages) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 20000);
+    let res;
+    try {
+      res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-api-key': key,
+          'anthropic-version': '2026-10-21',
+          'anthropic-dangerous-direct-browser-access': 'true'
+        },
+        body: JSON.stringify({ model: MODEL, max_tokens: 150, system: systemPrompt(), messages: messages }),
+        signal: ctrl.signal
+      });
+    } catch (e) {
+      clearTimeout(timer);
+      throw { kind: navigator.onLine === false ? 'offline' : 'network' };
+    }
+    clearTimeout(timer);
+    let data = null;
+    try { data = await res.json(); } catch (e) { /* not JSON */ }
+    if (!res.ok) {
+      const type = (data && data.error && data.error.type) || '';
+      const msg = String((data && data.error && data.error.message) || '').toLowerCase();
+      if (res.status === 401 || type === 'authentication_error') { setBrainRest('key'); throw { kind: 'key' }; }
+      if (res.status === 402 || type === 'billing_error' || /credit|billing|spend/.test(msg)) { setBrainRest('credits'); throw { kind: 'credits' }; }
+      if (res.status === 403 || res.status === 404) throw { kind: 'blocked' };
+      if (res.status === 429 || res.status === 529 || res.status >= 500) throw { kind: 'busy' };
+      throw { kind: 'other' };
+    }
+    const text = ((data && data.content) || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ');
+    const answer = cleanForSpeech(text, data && data.stop_reason);
+    if (!answer) throw { kind: 'other' };
+    return answer;
+  }
+  function problemLine(kind) {
+    if (kind === 'credits') return 'My thinking brain is resting until my next credits come. But I can still say hello!';
+    if (kind === 'key') return "My thinking key doesn't work. Please check it in my settings.";
+    if (kind === 'offline' || kind === 'network') return "I can't reach my brain right now. Is the Wi-Fi on?";
+    if (kind === 'busy') return 'My brain is a little busy. Please try again in a moment!';
+    if (kind === 'blocked') return "I'm not allowed to use my thinking brain right now.";
+    if (kind === 'limit') return "I'm all talked out for today! Come back tomorrow!";
+    return 'Oops, my brain got a little mixed up. Please try again!';
+  }
+  async function think(text) {
+    const key = getKey();
+    if (!key) { giggle(); return; }
+    const rest = brainRest();
+    if (rest) { say(problemLine(rest)); return; }
+    if (usedToday() >= dailyLimit()) { say(problemLine('limit')); return; }
+    if (now() - lastTalkAt > 3 * 60 * 1000) convo = [];    // a new visitor after 3 quiet minutes
+    convo.push({ role: 'user', content: text.slice(0, 500) });
+    if (convo.length > 12) convo = convo.slice(-12);
+    while (convo.length && convo[0].role !== 'user') convo.shift();
+    thinking = true;
+    showCaption('Hmm, let me think...');
+    let answer = '', kind = '';
+    try { answer = await askClaude(key, convo); } catch (e) { kind = (e && e.kind) || 'other'; }
+    thinking = false; lastMotionAt = now(); lastTalkAt = now();
+    if (answer) {
+      countAnswer();
+      convo.push({ role: 'assistant', content: answer });
+      setHappy(true);
+      say(answer, () => { setHappy(false); lastGreetAt = now(); });
+    } else {
+      convo.pop();                                        // forget the question that got no answer
+      say(problemLine(kind), () => { lastGreetAt = now(); });
+    }
   }
 
   /* ---------- Camera: notices movement, never records ---------- */
@@ -476,6 +704,7 @@
     const t = now();
     if (mode === 'start') { targetX = 0; targetY = 0.2; }
     else if (mode === 'sleepy') { targetX = 0; targetY = 0.35; }
+    else if (thinking) { targetX = -0.45 + Math.sin(t / 500) * 0.2; targetY = -0.55; nextWander = t + 1500; }
     else if (t > nextWander && t - lastMotionAt > 1500) {
       if (Math.random() < 0.3) { targetX = 0; targetY = 0; }
       else { targetX = rand(-0.8, 0.8); targetY = rand(-0.5, 0.5); }
@@ -510,7 +739,7 @@
     }
     if (mode === 'sleepy') zzz.setAttribute('transform', 'translate(0 ' + (-((t / 70) % 24)).toFixed(1) + ')');
 
-    if (mode === 'awake' && !speaking && !settingsOpen && t - lastMotionAt > SLEEP_AFTER_MS) setMode('sleepy');
+    if (mode === 'awake' && !speaking && !listening && !thinking && !settingsOpen && t - lastMotionAt > SLEEP_AFTER_MS) setMode('sleepy');
 
     requestAnimationFrame(frame);
   }
@@ -527,10 +756,19 @@
   face.addEventListener('pointermove', (e) => {
     if (pressing && Math.hypot(e.clientX - pressX, e.clientY - pressY) > 24) { pressing = false; clearTimeout(pressTimer); }
   });
+  let tapReady = false;
   face.addEventListener('pointerup', () => {
     if (!pressing) return;
     pressing = false; clearTimeout(pressTimer);
+    tapReady = true;                 // the tap itself runs on 'click', where iPhones allow the microphone
+  });
+  face.addEventListener('click', () => {
+    if (!tapReady || mode === 'start' || settingsOpen) { tapReady = false; return; }
+    tapReady = false;
     if (mode === 'sleepy') wakeUp();
+    if (listening) { stopListening(); return; }   // tap again = "I'm done talking"
+    if (thinking) return;
+    if (canTalk() && startListening()) return;
     if (!speaking) giggle();
   });
   face.addEventListener('pointercancel', () => { pressing = false; clearTimeout(pressTimer); });
@@ -555,6 +793,7 @@
   /* ---------- Start button ---------- */
   $('bStart').addEventListener('click', () => {
     $('start').style.display = 'none';
+    setAudioSession('playback');
     wakeUp();
     setHappy(true);
     lastGreetAt = now();
@@ -566,7 +805,8 @@
   /* ---------- Settings screen ---------- */
   const F = {
     greet: $('fGreet'), tap: $('fTap'), voice: $('fVoice'), pitch: $('fPitch'),
-    rate: $('fRate'), sens: $('fSens'), rest: $('fRest'), preview: $('fPreview')
+    rate: $('fRate'), sens: $('fSens'), rest: $('fRest'), preview: $('fPreview'),
+    daily: $('fDaily'), people: $('fPeople')
   };
   function fillVoices() {
     const sel = F.voice, want = S.voice;
@@ -595,7 +835,8 @@
     F.greet.value = S.greetings; F.tap.value = S.taps;
     F.pitch.value = S.pitch; F.rate.value = S.rate; F.sens.value = S.sensitivity;
     F.rest.value = S.rest; F.preview.checked = !!S.preview;
-    fillVoices(); showNumbers();
+    F.daily.value = S.daily; F.people.value = S.people || '';
+    fillVoices(); showNumbers(); showTalkStatus();
     $('meterText').textContent = camReady
       ? 'Green bar = movement right now. I say hello when it passes the white line.'
       : "The camera isn't on, so I can't sense movement yet.";
@@ -606,12 +847,59 @@
     const r = parseInt(F.rest.value, 10);
     S.rest = isNaN(r) ? DEFAULTS.rest : clamp(r, 5, 600);
     S.preview = F.preview.checked;
+    const dl = parseInt(F.daily.value, 10);
+    S.daily = isNaN(dl) ? DEFAULTS.daily : clamp(dl, 1, 500);
+    S.people = F.people.value;
     applyPreview(); showNumbers(); save();
   }
   Object.values(F).forEach((el) => { el.addEventListener('input', readForm); el.addEventListener('change', readForm); });
   F.rest.addEventListener('change', () => { F.rest.value = S.rest; });
+  F.daily.addEventListener('change', () => { F.daily.value = S.daily; showTalkStatus(); });
+
+  function showTalkStatus() {
+    const k = getKey(), r = brainRest();
+    let s;
+    if (!SR) s = "This browser can't listen, so I can't talk back here. Use Safari on the iPhone, or Chrome.";
+    else if (!k) s = 'No thinking key yet. Paste one below so I can talk back.';
+    else if (r === 'key') s = "My thinking key didn't work. Paste a new one below.";
+    else if (r === 'credits') s = "My thinking credits ran out, so I'll try again tomorrow.";
+    else s = 'Thinking key saved on this phone. Tap my face to talk to me!';
+    $('talkStatus').textContent = s;
+    $('dailyText').textContent = 'Answers today: ' + usedToday() + ' of ' + dailyLimit() + '. I use Claude Haiku 5.5, the cheapest model.';
+  }
+  $('bSaveKey').addEventListener('click', () => {
+    const v = $('fKey').value.trim();
+    if (!v) { $('talkStatus').textContent = 'Paste the key in the box first.'; return; }
+    setKey(v); $('fKey').value = ''; unstore(KEY_REST); showTalkStatus();
+  });
+  $('bRemoveKey').addEventListener('click', () => {
+    if (!getKey()) { showTalkStatus(); return; }
+    if (!window.confirm('Remove the thinking key from this phone?')) return;
+    setKey(''); unstore(KEY_REST); showTalkStatus();
+  });
+  $('bTestBrain').addEventListener('click', async () => {
+    const typed = $('fKey').value.trim();
+    if (typed) { setKey(typed); $('fKey').value = ''; unstore(KEY_REST); }
+    const k = getKey();
+    if (!k) { $('talkStatus').textContent = 'Paste the key in the box first.'; return; }
+    $('talkStatus').textContent = 'Testing my brain...';
+    say('Let me test my brain!');
+    try {
+      const a = await askClaude(k, [{ role: 'user', content: 'Say hello and tell me one fun fact, in one short sentence.' }]);
+      unstore(KEY_REST); countAnswer();
+      showTalkStatus();
+      $('talkStatus').textContent = 'My brain works! ' + $('talkStatus').textContent;
+      say(a);
+    } catch (e) {
+      const kind = (e && e.kind) || 'other';
+      showTalkStatus();
+      $('talkStatus').textContent = 'Test did not work: ' + problemLine(kind);
+      say(problemLine(kind));
+    }
+  });
 
   function openSettings() {
+    if (listening) stopListening();
     settingsOpen = true;
     if (synth && (synth.speaking || synth.pending)) { try { synth.cancel(); } catch (e) { /* ignore */ } }
     fillForm();
