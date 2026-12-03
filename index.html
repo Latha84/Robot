@@ -244,6 +244,7 @@
         <option value="keyboard">The keyboard: tap my face, then the keyboard's microphone</option>
       </select>
       <div class="hint">If my ears don't work on this phone, I switch to the keyboard by myself.</div>
+      <label class="check"><input type="checkbox" id="fHands"> Listen by myself after I greet someone or answer (no tap)</label>
 
       <label for="fKey">Thinking key <span>(Claude API key)</span></label>
       <input type="password" id="fKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the key here">
@@ -297,25 +298,30 @@
     voice: '',
     pitch: 0.6,          // low = deep, strong robot voice
     rate: 0.95,
-    voiceStyle: 3,       // 3 = deep male robot voice (12/2)
+    voiceStyle: 4,       // 4 = deep male robot voice (12/2; bumped so phones that saved older values switch too)
     sensitivity: 5,
     rest: 20,
     preview: false,
     listen: 'ears',      // 'ears' = the page listens; 'keyboard' = ask box + the keyboard's microphone
+    handsFree: true,     // after a greeting or an answer, listen by myself for a few seconds (no tap)
+    earsRetry: 1,        // 1 = went back to 'ears' once after Speech Recognition was turned on (12/2)
     daily: 100,          // most Claude answers per day (keeps use far inside the free monthly credits)
     people: ''           // "Name - friendly notes", one per line (stays on this phone; sent to Claude only when talking)
   };
   let S = Object.assign({}, DEFAULTS);
+  let savedRaw = null;                      // what this phone saved before (used for one-time updates)
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (saved && typeof saved === 'object') S = Object.assign({}, DEFAULTS, saved);
+    if (saved && typeof saved === 'object') { savedRaw = saved; S = Object.assign({}, DEFAULTS, saved); }
   } catch (e) { /* storage blocked: use the start values */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } };
   // One-time switch to the newest voice style; keeps the saved greetings and other settings.
-  if (S.voiceStyle !== DEFAULTS.voiceStyle) {
+  if (savedRaw && savedRaw.voiceStyle !== DEFAULTS.voiceStyle) {
     S.voice = ''; S.pitch = DEFAULTS.pitch; S.rate = DEFAULTS.rate; S.voiceStyle = DEFAULTS.voiceStyle;
     save();
   }
+  // One-time: try my own ears again (Speech Recognition for Safari was turned on after I switched to the keyboard).
+  if (savedRaw && savedRaw.earsRetry !== DEFAULTS.earsRetry) { S.listen = 'ears'; S.earsRetry = DEFAULTS.earsRetry; save(); }
   const toLines = (text) => String(text || '').split('\n').map((s) => s.trim()).filter(Boolean);
   const threshold = () => 0.09 * Math.pow(0.8, clamp(Number(S.sensitivity) || 5, 1, 10) - 1);
   const restMs = () => clamp(Number(S.rest) || DEFAULTS.rest, 5, 600) * 1000;
@@ -422,10 +428,10 @@
   function greet() {
     let line = pickLine(toLines(S.greetings));
     if (!line) return;
-    if (canTalk() && !brainRest()) line += ' Tap my face to talk to me!';
+    if (canTalk() && !brainRest()) line += handsFreeOn() ? ' You can talk to me!' : ' Tap my face to talk to me!';
     lastGreetAt = now();
     setHappy(true);
-    say(line, () => { setHappy(false); lastGreetAt = now(); });
+    say(line, () => { setHappy(false); lastGreetAt = now(); maybeAutoListen(); });
   }
   function giggle() {
     const line = pickLine(toLines(S.taps));
@@ -484,12 +490,20 @@
 
   let listening = false, thinking = false, rec = null, heard = '', recError = '';
   let listenTimer = null, silenceTimer = null, convo = [], lastTalkAt = -1e9;
+  let autoListen = false, autoBlocked = false;      // autoBlocked = this phone needs a tap to listen
 
-  function startListening() {                       // must run inside the tap, or iPhones say no
+  // Hands-free: after I greet someone or answer, I listen by myself for a few seconds.
+  const handsFreeOn = () => !!S.handsFree && canTalk() && !useKeyboard() && !autoBlocked;
+  function maybeAutoListen() {
+    if (!handsFreeOn() || mode !== 'awake' || settingsOpen || askOpen || listening || thinking || speaking) return;
+    startListening(true);
+  }
+
+  function startListening(auto) {                   // a tap always works; without a tap, some phones say no
     if (!SR) return false;
     if (synth && (synth.speaking || synth.pending)) { try { synth.cancel(); } catch (e) { /* ignore */ } }
     sayToken++; clearTimeout(speakTimer); setSpeaking(false); setHappy(false);
-    heard = ''; recError = '';
+    heard = ''; recError = ''; autoListen = !!auto;
     let r;
     try {
       r = new SR();
@@ -519,13 +533,17 @@
     };
     r.onend = () => { if (rec === r) onListenEnd(); };
     setAudioSession('play-and-record');
-    try { r.start(); } catch (e) { rec = null; setAudioSession('auto'); return false; }
+    try { r.start(); } catch (e) {
+      rec = null; setAudioSession('auto');
+      if (auto) autoBlocked = true;                     // this phone wants a tap first
+      return false;
+    }
     listening = true;
     dot.classList.add('listen');
     showCaption("I'm listening...");
     targetX = 0; targetY = -0.2; nextWander = now() + 10000;
     clearTimeout(listenTimer);
-    listenTimer = setTimeout(stopListening, 9000);       // never listen longer than 9 seconds
+    listenTimer = setTimeout(stopListening, auto ? 6000 : 9000);   // never listen too long
     return true;
   }
   let endGuard = null;
@@ -549,6 +567,11 @@
     if (!was) return;
     lastMotionAt = now();
     if (heard) { think(heard); return; }
+    if (autoListen) {                                   // nobody talked: stop quietly, no message
+      if (recError === 'not-allowed' || recError === 'service-not-allowed') autoBlocked = true;
+      hideCaptionSoon();
+      return;
+    }
     let line;
     if (recError === 'not-allowed' || recError === 'service-not-allowed') {
       S.listen = 'keyboard'; save();                     // this phone won't let the page listen: use the keyboard from now on
@@ -690,7 +713,7 @@
       countAnswer();
       convo.push({ role: 'assistant', content: answer });
       setHappy(true);
-      say(answer, () => { setHappy(false); lastGreetAt = now(); });
+      say(answer, () => { setHappy(false); lastGreetAt = now(); maybeAutoListen(); });
     } else {
       convo.pop();                                        // forget the question that got no answer
       say(problemLine(kind), () => { lastGreetAt = now(); });
@@ -886,7 +909,7 @@
   const F = {
     greet: $('fGreet'), tap: $('fTap'), voice: $('fVoice'), pitch: $('fPitch'),
     rate: $('fRate'), sens: $('fSens'), rest: $('fRest'), preview: $('fPreview'),
-    daily: $('fDaily'), people: $('fPeople'), listen: $('fListen')
+    daily: $('fDaily'), people: $('fPeople'), listen: $('fListen'), hands: $('fHands')
   };
   function fillVoices() {
     const sel = F.voice, want = S.voice;
@@ -915,7 +938,7 @@
     F.greet.value = S.greetings; F.tap.value = S.taps;
     F.pitch.value = S.pitch; F.rate.value = S.rate; F.sens.value = S.sensitivity;
     F.rest.value = S.rest; F.preview.checked = !!S.preview;
-    F.daily.value = S.daily; F.people.value = S.people || ''; F.listen.value = useKeyboard() ? 'keyboard' : 'ears';
+    F.daily.value = S.daily; F.people.value = S.people || ''; F.listen.value = useKeyboard() ? 'keyboard' : 'ears'; F.hands.checked = !!S.handsFree;
     fillVoices(); showNumbers(); showTalkStatus();
     $('meterText').textContent = camReady
       ? 'Green bar = movement right now. I say hello when it passes the white line.'
@@ -931,6 +954,8 @@
     S.daily = isNaN(dl) ? DEFAULTS.daily : clamp(dl, 1, 500);
     S.people = F.people.value;
     S.listen = F.listen.value === 'keyboard' ? 'keyboard' : 'ears';
+    S.handsFree = F.hands.checked;
+    if (S.listen === 'ears') autoBlocked = false;      // let me try hands-free again
     applyPreview(); showNumbers(); save();
   }
   Object.values(F).forEach((el) => { el.addEventListener('input', readForm); el.addEventListener('change', readForm); });
