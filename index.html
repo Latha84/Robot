@@ -68,6 +68,7 @@
   #face.sleepy #zzz { opacity: .9; }
   #dot { fill: var(--line); transition: fill .2s; }
   #dot.on { fill: var(--go); }
+  #dot.ear { fill: #3d6fa8; }   /* ears on, waiting for "Robot" */
   #dot.listen { fill: #6fb6ff; animation: pulse 1s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .3; } }
 
@@ -250,7 +251,8 @@
 
       <label for="fListen">How I hear you</label>
       <select id="fListen">
-        <option value="ears">My ears: tap my face and talk</option>
+        <option value="always">Always listening: say "Robot" (or tap my face), then talk</option>
+        <option value="ears">Tap my face, then talk</option>
         <option value="keyboard">The keyboard: tap my face, then the keyboard's microphone</option>
       </select>
       <div class="hint">If my ears don't work on this phone, I switch to the keyboard by myself.</div>
@@ -313,7 +315,8 @@
     sensitivity: 5,
     rest: 20,
     preview: false,
-    listen: 'ears',      // 'ears' = the page listens; 'keyboard' = ask box + the keyboard's microphone
+    listen: 'always',    // 'always' = ears always on, I answer after "Robot"; 'ears' = tap, then talk; 'keyboard' = ask box + keyboard mic
+    listenV: 2,          // 2 = switched to always listening once (12/2)
     handsFree: true,     // after a greeting or an answer, listen by myself for a few seconds (no tap)
     debug: false,        // show the ears log on screen
     earsRetry: 1,        // 1 = went back to 'ears' once after Speech Recognition was turned on (12/2)
@@ -334,6 +337,8 @@
   }
   // One-time: try my own ears again (Speech Recognition for Safari was turned on after I switched to the keyboard).
   if (savedRaw && savedRaw.earsRetry !== DEFAULTS.earsRetry) { S.listen = 'ears'; S.earsRetry = DEFAULTS.earsRetry; save(); }
+  // One-time: switch to always listening (asked for 12/2: "wake it up, then go and talk").
+  if (savedRaw && savedRaw.listenV !== DEFAULTS.listenV) { S.listen = 'always'; S.listenV = DEFAULTS.listenV; save(); }
   const toLines = (text) => String(text || '').split('\n').map((s) => s.trim()).filter(Boolean);
   const LOG = [], T0 = now();
   function log(msg) {                       // the ears log (kept in memory only, last 30 steps)
@@ -402,6 +407,7 @@
 
   let sayToken = 0, speakTimer = null;
   function say(text, done) {
+    if (listening) quietStop();             // never listen to myself
     const token = ++sayToken;
     let finished = false;
     const finish = () => {
@@ -411,6 +417,7 @@
       setSpeaking(false);
       hideCaptionSoon();
       if (done) done();
+      if (S.listen === 'always') scheduleLoop(700);   // ears back on after I finish talking
     };
     clearTimeout(speakTimer);
     log('say: "' + String(text).slice(0, 32) + '"');
@@ -467,7 +474,11 @@
   function someoneIsHere() {
     if (mode === 'start' || settingsOpen) return;
     if (mode === 'sleepy') wakeUp();
-    if (speaking || listening || thinking || askOpen || now() - lastGreetAt < restMs()) return;
+    if (speaking || thinking || askOpen || now() - lastGreetAt < restMs()) return;
+    if (listening) {
+      if (autoListen && !heard && !inWindow()) quietStop();   // my ears were only waiting for "Robot": greet first
+      else return;
+    }
     greet();
   }
 
@@ -513,9 +524,33 @@
   let listenTimer = null, silenceTimer = null, convo = [], lastTalkAt = -1e9;
   let autoListen = false, autoBlocked = false;      // autoBlocked = this phone needs a tap to listen
 
+  // Always listening: my ears stay on; I answer when someone says "Robot" (or right after I greet or answer).
+  let convoUntil = 0, loopTimer = null, loopErrors = 0;
+  const WAKE = /\b(?:hey |hi |hello |ok |okay )?(?:robot|robo)\b[\s,.!?]*/i;
+  const inWindow = () => now() < convoUntil;
+  const alwaysOn = () => S.listen === 'always' && !!SR && canTalk() && !autoBlocked;
+  function scheduleLoop(delay) {
+    clearTimeout(loopTimer);
+    if (!alwaysOn()) return;
+    loopTimer = setTimeout(() => {
+      if (!alwaysOn() || mode === 'start' || settingsOpen || askOpen || listening || thinking || speaking) return;
+      startListening(true);
+    }, delay == null ? 600 : delay);
+  }
+  function quietStop() {                            // stop my ears with no message (before I talk, greet or open settings)
+    clearTimeout(listenTimer); clearTimeout(silenceTimer); clearTimeout(endGuard);
+    dot.classList.remove('listen', 'ear');
+    const r = rec;
+    rec = null; listening = false;
+    if (/^I'm listening/.test(caption.textContent)) caption.classList.remove('show');
+    if (r) { try { r.abort(); } catch (e) { /* ignore */ } log('ears paused'); }
+  }
+
   // Hands-free: after I greet someone or answer, I listen by myself for a few seconds.
   const handsFreeOn = () => !!S.handsFree && canTalk() && !useKeyboard() && !autoBlocked;
-  function maybeAutoListen() {
+  function maybeAutoListen() {                      // runs after a greeting or an answer
+    convoUntil = now() + 10000;                     // for 10 seconds, nobody needs to say "Robot"
+    if (S.listen === 'always') { scheduleLoop(700); return; }
     if (!handsFreeOn()) { log('no hands-free: ' + (!S.handsFree ? 'turned off' : !canTalk() ? 'no key' : useKeyboard() ? 'keyboard mode' : 'phone needs a tap')); return; }
     setTimeout(() => {                                // let the voice fully finish first, so the mic isn't cut off
       if (mode !== 'awake' || settingsOpen || askOpen || listening || thinking || speaking) { log('hands-free skipped (busy)'); return; }
@@ -538,7 +573,8 @@
       r.maxAlternatives = 1;
     } catch (e) { rec = null; return false; }
     rec = r;
-    const status = (text) => { if (rec === r && listening && !heard) showCaption(text); };
+    const showIt = () => !autoListen || inWindow();     // waiting quietly for "Robot" = no captions
+    const status = (text) => { if (rec === r && listening && !heard && showIt()) showCaption(text); };
     r.onstart = () => log('ears on');
     r.onaudiostart = () => { log('mic on'); status("I'm listening... (mic is on)"); };
     r.onsoundstart = () => { log('hear sound'); status("I'm listening... (I hear sound)"); };
@@ -551,7 +587,10 @@
       for (let i = 0; i < ev.results.length; i++) text += ev.results[i][0].transcript;
       heard = text.trim();
       log('words: "' + heard.slice(0, 40) + '"');
-      if (heard) showCaption('"' + heard + '"');
+      if (heard && (showIt() || WAKE.test(heard))) {
+        showCaption('"' + heard + '"');
+        dot.classList.remove('ear'); dot.classList.add('listen');
+      }
       clearTimeout(silenceTimer);
       silenceTimer = setTimeout(stopListening, 1600);   // a short pause = done talking
     };
@@ -559,7 +598,8 @@
       log('ERROR ' + ((ev && ev.error) || '?') + (ev && ev.message ? ': ' + ev.message : '') + (rec !== r ? ' (old)' : ''));
       if (rec !== r) return;
       recError = (ev && ev.error) || 'error';
-      if (listening) showCaption('Listening problem: ' + recError);
+      const quiet = recError === 'aborted' || recError === 'no-speech';   // iPhones say "aborted" when nobody talked
+      if (listening && !quiet) showCaption('Listening problem: ' + recError);
     };
     r.onend = () => { log('ears off' + (rec !== r ? ' (old)' : '')); if (rec === r) onListenEnd(); };
     setAudioSession('play-and-record');
@@ -570,11 +610,15 @@
       return false;
     }
     listening = true;
-    dot.classList.add('listen');
-    showCaption("I'm listening...");
-    targetX = 0; targetY = -0.2; nextWander = now() + 10000;
+    if (showIt()) {
+      dot.classList.add('listen');
+      showCaption("I'm listening...");
+      targetX = 0; targetY = -0.2; nextWander = now() + 10000;
+    } else {
+      dot.classList.add('ear');                         // ears on, waiting for "Robot"
+    }
     clearTimeout(listenTimer);
-    listenTimer = setTimeout(stopListening, auto ? 6000 : 9000);   // never listen too long
+    listenTimer = setTimeout(stopListening, 10000);     // listen up to 10 seconds
     return true;
   }
   let endGuard = null;
@@ -594,16 +638,38 @@
     clearTimeout(listenTimer); clearTimeout(silenceTimer); clearTimeout(endGuard);
     const was = listening;
     listening = false; rec = null;
-    dot.classList.remove('listen');
+    dot.classList.remove('listen', 'ear');
     setAudioSession('auto');
     if (!was) return;
-    lastMotionAt = now();
-    if (heard) { think(heard); return; }
-    if (autoListen) {                                   // nobody talked: stop quietly, no message
-      if (recError === 'not-allowed' || recError === 'service-not-allowed') autoBlocked = true;
-      hideCaptionSoon();
+    if (heard) {
+      let q = heard;
+      if (autoListen && !inWindow()) {                  // outside a chat, I only answer when someone says "Robot"
+        const m = heard.match(WAKE);
+        if (!m) { log('not for me (no "Robot")'); loopErrors = 0; scheduleLoop(300); return; }
+        q = heard.slice(m.index + m[0].length).trim();
+      } else {
+        q = heard.replace(WAKE, '').trim() || heard;    // "Robot, what time is it?" -> "what time is it?"
+      }
+      lastMotionAt = now();
+      if (mode === 'sleepy') wakeUp();
+      loopErrors = 0;
+      if (!q) {                                         // just "Robot!": answer, then listen for the question
+        setHappy(true);
+        say("Yes? I'm listening!", () => { setHappy(false); convoUntil = now() + 10000; });
+        return;
+      }
+      think(q);
       return;
     }
+    if (autoListen) {                                   // nobody talked: stop quietly, no message
+      const quietEnd = !recError || recError === 'aborted' || recError === 'no-speech';
+      if (recError === 'not-allowed' || recError === 'service-not-allowed') { autoBlocked = true; log('my ears need a tap on this phone'); }
+      loopErrors = quietEnd ? 0 : loopErrors + 1;
+      hideCaptionSoon();
+      scheduleLoop(quietEnd ? 300 : Math.min(30000, 2000 * loopErrors));
+      return;
+    }
+    lastMotionAt = now();
     let line;
     if (recError === 'not-allowed' || recError === 'service-not-allowed') {
       S.listen = 'keyboard'; save();                     // this phone won't let the page listen: use the keyboard from now on
@@ -614,7 +680,7 @@
       line = "I didn't hear anything. Tap me and try again!";
     }
     say(line);
-    if (recError) showCaption(line + ' [' + recError + ']');   // the code helps find the problem
+    if (recError && recError !== 'aborted' && recError !== 'no-speech') showCaption(line + ' [' + recError + ']');   // the code helps find a real problem
   }
 
   /* Ask box: the keyboard's microphone (or typing) gives me the words */
@@ -635,6 +701,7 @@
     $('askBar').classList.remove('show');
     $('askBox').blur();
     lastMotionAt = now();
+    scheduleLoop(700);
   }
   $('askBar').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -873,7 +940,8 @@
     }
     if (mode === 'sleepy') zzz.setAttribute('transform', 'translate(0 ' + (-((t / 70) % 24)).toFixed(1) + ')');
 
-    if (mode === 'awake' && !speaking && !listening && !thinking && !askOpen && !settingsOpen && t - lastMotionAt > SLEEP_AFTER_MS) setMode('sleepy');
+    const busyEars = listening && (!autoListen || inWindow() || !!heard);   // waiting for "Robot" doesn't keep me awake
+    if (mode === 'awake' && !speaking && !busyEars && !thinking && !askOpen && !settingsOpen && t - lastMotionAt > SLEEP_AFTER_MS) setMode('sleepy');
 
     requestAnimationFrame(frame);
   }
@@ -902,7 +970,16 @@
     log('tap' + (listening ? ' (was listening)' : '') + (speaking ? ' (was talking)' : '') + (thinking ? ' (was thinking)' : ''));
     if (mode === 'sleepy') wakeUp();
     if (askOpen) { closeAskBar(); hideCaptionSoon(); return; }   // tap the face again = never mind
-    if (listening) { stopListening(); return; }   // tap again = "I'm done talking"
+    if (listening) {                              // already listening: keep listening, and take any words (no "Robot" needed)
+      convoUntil = now() + 10000;
+      dot.classList.remove('ear'); dot.classList.add('listen');
+      showCaption("I'm listening... go ahead!");
+      targetX = 0; targetY = -0.2; nextWander = now() + 10000;
+      clearTimeout(listenTimer);
+      listenTimer = setTimeout(stopListening, 10000);
+      return;
+    }
+    convoUntil = now() + 10000;
     if (thinking) return;
     if (canTalk()) {
       if (useKeyboard()) { openAskBar(); return; }
@@ -973,7 +1050,7 @@
     F.greet.value = S.greetings; F.tap.value = S.taps;
     F.pitch.value = S.pitch; F.rate.value = S.rate; F.sens.value = S.sensitivity;
     F.rest.value = S.rest; F.preview.checked = !!S.preview;
-    F.daily.value = S.daily; F.people.value = S.people || ''; F.listen.value = useKeyboard() ? 'keyboard' : 'ears'; F.hands.checked = !!S.handsFree; F.debug.checked = !!S.debug;
+    F.daily.value = S.daily; F.people.value = S.people || ''; F.listen.value = useKeyboard() ? 'keyboard' : (S.listen === 'always' ? 'always' : 'ears'); F.hands.checked = !!S.handsFree; F.debug.checked = !!S.debug;
     fillVoices(); showNumbers(); showTalkStatus();
     $('meterText').textContent = camReady
       ? 'Green bar = movement right now. I say hello when it passes the white line.'
@@ -988,7 +1065,7 @@
     const dl = parseInt(F.daily.value, 10);
     S.daily = isNaN(dl) ? DEFAULTS.daily : clamp(dl, 1, 500);
     S.people = F.people.value;
-    S.listen = F.listen.value === 'keyboard' ? 'keyboard' : 'ears';
+    S.listen = ['always', 'ears', 'keyboard'].indexOf(F.listen.value) >= 0 ? F.listen.value : 'always';
     S.handsFree = F.hands.checked;
     S.debug = F.debug.checked;
     if (S.listen === 'ears') autoBlocked = false;      // let me try hands-free again
@@ -1040,7 +1117,7 @@
   });
 
   function openSettings() {
-    if (listening) stopListening();
+    if (listening) quietStop();
     if (askOpen) closeAskBar();
     settingsOpen = true;
     if (synth && (synth.speaking || synth.pending)) { try { synth.cancel(); } catch (e) { /* ignore */ } }
@@ -1053,6 +1130,7 @@
     $('settings').classList.remove('show');
     lastMotionAt = now();
     lastGreetAt = now();   // don't greet the person who just closed settings
+    scheduleLoop(700);
   }
   $('bDone').addEventListener('click', closeSettings);
   $('bReset').addEventListener('click', () => {
