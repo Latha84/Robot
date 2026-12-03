@@ -464,14 +464,21 @@
     if (synth && (synth.speaking || synth.pending)) { try { synth.cancel(); } catch (e) { /* ignore */ } }
     sayToken++; clearTimeout(speakTimer); setSpeaking(false); setHappy(false);
     heard = ''; recError = '';
+    let r;
     try {
-      rec = new SR();
-      rec.lang = 'en-US';
-      rec.interimResults = true;
-      rec.continuous = false;
-      rec.maxAlternatives = 1;
+      r = new SR();
+      r.lang = 'en-US';
+      r.interimResults = true;
+      r.continuous = false;
+      r.maxAlternatives = 1;
     } catch (e) { rec = null; return false; }
-    rec.onresult = (ev) => {
+    rec = r;
+    const status = (text) => { if (rec === r && listening && !heard) showCaption(text); };
+    r.onaudiostart = () => status("I'm listening... (mic is on)");
+    r.onsoundstart = () => status("I'm listening... (I hear sound)");
+    r.onspeechstart = () => status("I'm listening... (I hear talking)");
+    r.onresult = (ev) => {
+      if (rec !== r) return;
       let text = '';
       for (let i = 0; i < ev.results.length; i++) text += ev.results[i][0].transcript;
       heard = text.trim();
@@ -479,10 +486,14 @@
       clearTimeout(silenceTimer);
       silenceTimer = setTimeout(stopListening, 1600);   // a short pause = done talking
     };
-    rec.onerror = (ev) => { recError = (ev && ev.error) || 'error'; };
-    rec.onend = onListenEnd;
-    setAudioSession('auto');
-    try { rec.start(); } catch (e) { rec = null; setAudioSession('playback'); return false; }
+    r.onerror = (ev) => {
+      if (rec !== r) return;
+      recError = (ev && ev.error) || 'error';
+      if (listening) showCaption('Listening problem: ' + recError);
+    };
+    r.onend = () => { if (rec === r) onListenEnd(); };
+    setAudioSession('play-and-record');
+    try { r.start(); } catch (e) { rec = null; setAudioSession('auto'); return false; }
     listening = true;
     dot.classList.add('listen');
     showCaption("I'm listening...");
@@ -491,26 +502,37 @@
     listenTimer = setTimeout(stopListening, 9000);       // never listen longer than 9 seconds
     return true;
   }
+  let endGuard = null;
   function stopListening() {
     clearTimeout(listenTimer); clearTimeout(silenceTimer);
-    if (rec && listening) { try { rec.stop(); } catch (e) { /* ignore */ } }
+    if (rec && listening) {
+      const r = rec;
+      try { r.stop(); } catch (e) { /* ignore */ }
+      clearTimeout(endGuard);
+      endGuard = setTimeout(() => {                    // some phones never report the end: finish anyway
+        if (listening && rec === r) { try { r.abort(); } catch (e) { /* ignore */ } onListenEnd(); }
+      }, 2500);
+    }
   }
   function onListenEnd() {
-    clearTimeout(listenTimer); clearTimeout(silenceTimer);
+    clearTimeout(listenTimer); clearTimeout(silenceTimer); clearTimeout(endGuard);
     const was = listening;
     listening = false; rec = null;
     dot.classList.remove('listen');
-    setAudioSession('playback');
+    setAudioSession('auto');
     if (!was) return;
     lastMotionAt = now();
     if (heard) { think(heard); return; }
+    let line;
     if (recError === 'not-allowed' || recError === 'service-not-allowed') {
-      say("I can't hear you. Please allow the microphone, and turn on Dictation in the iPhone settings.");
+      line = "I can't hear you. Please allow the microphone, and turn on Dictation in the iPhone settings.";
     } else if (recError === 'network') {
-      say("I can't hear right now. Is the Wi-Fi on?");
+      line = "I can't hear right now. Is the Wi-Fi on?";
     } else {
-      say("I didn't hear anything. Tap me and try again!");
+      line = "I didn't hear anything. Tap me and try again!";
     }
+    say(line);
+    if (recError) showCaption(line + ' [' + recError + ']');   // the code helps find the problem
   }
 
   function peopleNotes() {
@@ -793,7 +815,6 @@
   /* ---------- Start button ---------- */
   $('bStart').addEventListener('click', () => {
     $('start').style.display = 'none';
-    setAudioSession('playback');
     wakeUp();
     setHappy(true);
     lastGreetAt = now();
