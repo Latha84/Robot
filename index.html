@@ -83,6 +83,18 @@
   }
   #caption.show { opacity: 1; transform: none; }
 
+  /* Ask box: used when the phone won't let the page listen; the keyboard's microphone types the words */
+  #askBar {                       /* at the top, so the keyboard never covers it */
+    position: fixed; left: 12px; right: 12px; z-index: 15; display: none; gap: 8px;
+    top: calc(env(safe-area-inset-top) + 12px);
+  }
+  #askBar.show { display: flex; }
+  #askBox {
+    flex: 1; min-width: 0; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--eye);
+    background: var(--field); color: var(--text); font: inherit; font-size: 18px;
+    -webkit-user-select: text; user-select: text;
+  }
+
   /* Start screen */
   #start {
     position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10;
@@ -175,6 +187,11 @@
 
   <div id="caption" aria-live="polite"></div>
 
+  <form id="askBar" autocomplete="off">
+    <input id="askBox" type="text" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" placeholder="Tap the keyboard's mic, or type">
+    <button class="btn primary" id="askSend" type="submit">Send</button>
+  </form>
+
   <div id="start">
     <h1>Latha's Robot</h1>
     <button class="big" id="bStart" type="button">Wake me up</button>
@@ -220,6 +237,13 @@
 
       <h3>Talking back</h3>
       <div class="hint" id="talkStatus"></div>
+
+      <label for="fListen">How I hear you</label>
+      <select id="fListen">
+        <option value="ears">My ears: tap my face and talk</option>
+        <option value="keyboard">The keyboard: tap my face, then the keyboard's microphone</option>
+      </select>
+      <div class="hint">If my ears don't work on this phone, I switch to the keyboard by myself.</div>
 
       <label for="fKey">Thinking key <span>(Claude API key)</span></label>
       <input type="password" id="fKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the key here">
@@ -277,6 +301,7 @@
     sensitivity: 5,
     rest: 20,
     preview: false,
+    listen: 'ears',      // 'ears' = the page listens; 'keyboard' = ask box + the keyboard's microphone
     daily: 100,          // most Claude answers per day (keeps use far inside the free monthly credits)
     people: ''           // "Name - friendly notes", one per line (stays on this phone; sent to Claude only when talking)
   };
@@ -416,7 +441,7 @@
   function someoneIsHere() {
     if (mode === 'start' || settingsOpen) return;
     if (mode === 'sleepy') wakeUp();
-    if (speaking || listening || thinking || now() - lastGreetAt < restMs()) return;
+    if (speaking || listening || thinking || askOpen || now() - lastGreetAt < restMs()) return;
     greet();
   }
 
@@ -451,7 +476,8 @@
     unstore(KEY_REST);
     return '';
   }
-  const canTalk = () => !!SR && !!getKey();
+  const canTalk = () => !!getKey();
+  const useKeyboard = () => S.listen === 'keyboard' || !SR;
   function setAudioSession(type) {
     try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) { /* not supported */ }
   }
@@ -525,7 +551,8 @@
     if (heard) { think(heard); return; }
     let line;
     if (recError === 'not-allowed' || recError === 'service-not-allowed') {
-      line = "I can't hear you. Please allow the microphone, and turn on Dictation in the iPhone settings.";
+      S.listen = 'keyboard'; save();                     // this phone won't let the page listen: use the keyboard from now on
+      line = "My ears aren't allowed here, so let's use the keyboard. Tap my face, then tap the microphone on the keyboard!";
     } else if (recError === 'network') {
       line = "I can't hear right now. Is the Wi-Fi on?";
     } else {
@@ -534,6 +561,34 @@
     say(line);
     if (recError) showCaption(line + ' [' + recError + ']');   // the code helps find the problem
   }
+
+  /* Ask box: the keyboard's microphone (or typing) gives me the words */
+  let askOpen = false;
+  function openAskBar() {                           // must run inside the tap, so the iPhone opens the keyboard
+    askOpen = true;
+    document.body.classList.add('asking');
+    $('askBar').classList.add('show');
+    const box = $('askBox');
+    box.value = '';
+    box.focus();
+    showCaption('Tap the microphone on the keyboard and talk, or type. Then tap Send.');
+    targetX = 0; targetY = 0.3; nextWander = now() + 10000;
+  }
+  function closeAskBar() {
+    askOpen = false;
+    document.body.classList.remove('asking');
+    $('askBar').classList.remove('show');
+    $('askBox').blur();
+    lastMotionAt = now();
+  }
+  $('askBar').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = $('askBox').value.trim();
+    closeAskBar();
+    if (!text) { hideCaptionSoon(); return; }
+    showCaption('"' + text + '"');
+    think(text);
+  });
 
   function peopleNotes() {
     return toLines(S.people).slice(0, 40).map((l) => '- ' + l.slice(0, 200)).join('\n');
@@ -761,7 +816,7 @@
     }
     if (mode === 'sleepy') zzz.setAttribute('transform', 'translate(0 ' + (-((t / 70) % 24)).toFixed(1) + ')');
 
-    if (mode === 'awake' && !speaking && !listening && !thinking && !settingsOpen && t - lastMotionAt > SLEEP_AFTER_MS) setMode('sleepy');
+    if (mode === 'awake' && !speaking && !listening && !thinking && !askOpen && !settingsOpen && t - lastMotionAt > SLEEP_AFTER_MS) setMode('sleepy');
 
     requestAnimationFrame(frame);
   }
@@ -788,9 +843,13 @@
     if (!tapReady || mode === 'start' || settingsOpen) { tapReady = false; return; }
     tapReady = false;
     if (mode === 'sleepy') wakeUp();
+    if (askOpen) { closeAskBar(); hideCaptionSoon(); return; }   // tap the face again = never mind
     if (listening) { stopListening(); return; }   // tap again = "I'm done talking"
     if (thinking) return;
-    if (canTalk() && startListening()) return;
+    if (canTalk()) {
+      if (useKeyboard()) { openAskBar(); return; }
+      if (startListening()) return;
+    }
     if (!speaking) giggle();
   });
   face.addEventListener('pointercancel', () => { pressing = false; clearTimeout(pressTimer); });
@@ -827,7 +886,7 @@
   const F = {
     greet: $('fGreet'), tap: $('fTap'), voice: $('fVoice'), pitch: $('fPitch'),
     rate: $('fRate'), sens: $('fSens'), rest: $('fRest'), preview: $('fPreview'),
-    daily: $('fDaily'), people: $('fPeople')
+    daily: $('fDaily'), people: $('fPeople'), listen: $('fListen')
   };
   function fillVoices() {
     const sel = F.voice, want = S.voice;
@@ -856,7 +915,7 @@
     F.greet.value = S.greetings; F.tap.value = S.taps;
     F.pitch.value = S.pitch; F.rate.value = S.rate; F.sens.value = S.sensitivity;
     F.rest.value = S.rest; F.preview.checked = !!S.preview;
-    F.daily.value = S.daily; F.people.value = S.people || '';
+    F.daily.value = S.daily; F.people.value = S.people || ''; F.listen.value = useKeyboard() ? 'keyboard' : 'ears';
     fillVoices(); showNumbers(); showTalkStatus();
     $('meterText').textContent = camReady
       ? 'Green bar = movement right now. I say hello when it passes the white line.'
@@ -871,6 +930,7 @@
     const dl = parseInt(F.daily.value, 10);
     S.daily = isNaN(dl) ? DEFAULTS.daily : clamp(dl, 1, 500);
     S.people = F.people.value;
+    S.listen = F.listen.value === 'keyboard' ? 'keyboard' : 'ears';
     applyPreview(); showNumbers(); save();
   }
   Object.values(F).forEach((el) => { el.addEventListener('input', readForm); el.addEventListener('change', readForm); });
@@ -880,8 +940,7 @@
   function showTalkStatus() {
     const k = getKey(), r = brainRest();
     let s;
-    if (!SR) s = "This browser can't listen, so I can't talk back here. Use Safari on the iPhone, or Chrome.";
-    else if (!k) s = 'No thinking key yet. Paste one below so I can talk back.';
+    if (!k) s = 'No thinking key yet. Paste one below so I can talk back.';
     else if (r === 'key') s = "My thinking key didn't work. Paste a new one below.";
     else if (r === 'credits') s = "My thinking credits ran out, so I'll try again tomorrow.";
     else s = 'Thinking key saved on this phone. Tap my face to talk to me!';
@@ -921,6 +980,7 @@
 
   function openSettings() {
     if (listening) stopListening();
+    if (askOpen) closeAskBar();
     settingsOpen = true;
     if (synth && (synth.speaking || synth.pending)) { try { synth.cancel(); } catch (e) { /* ignore */ } }
     fillForm();
