@@ -16,6 +16,7 @@
 <meta name="apple-mobile-web-app-title" content="Latha's Robot">
 <meta name="theme-color" content="#070b18">
 <title>Latha's Robot</title>
+<link rel="preconnect" href="https://api.anthropic.com" crossorigin>
 <style>
   :root {
     color-scheme: dark;
@@ -83,6 +84,33 @@
     pointer-events: none;
   }
   #caption.show { opacity: 1; transform: none; }
+
+  /* What I'm doing right now, in big words at the top (so people know when to talk) */
+  #status {
+    position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 10px); z-index: 3;
+    transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px);
+    display: none; align-items: center; gap: 10px; padding: 8px 18px; border-radius: 999px;
+    background: rgba(16, 26, 48, .85); border: 2px solid var(--line);
+    font-weight: 700; font-size: clamp(16px, 4.8vmin, 30px); line-height: 1.2; text-align: center;
+    color: var(--text); pointer-events: none; transition: border-color .2s, opacity .4s;
+  }
+  body.status-on #status { display: flex; }
+  #status i { flex: none; width: .75em; height: .75em; border-radius: 50%; background: var(--muted); }
+  #status.wait i { background: #3d6fa8; }
+  #status.ready i { background: #6fb6ff; opacity: .5; }
+  #status.listen { border-color: #6fb6ff; color: #fff; }
+  #status.listen i { background: #6fb6ff; animation: pulse 1s ease-in-out infinite; }
+  #status.think { border-color: #ffd36f; }
+  #status.think i { background: #ffd36f; animation: pulse .6s ease-in-out infinite; }
+  #status.talk { border-color: var(--go); }
+  #status.talk i { background: var(--go); }
+  #status.sleep { opacity: .6; }
+  #face.listening .lens { fill: #c4fbff; }   /* eyes light up while I listen */
+
+  .how { width: 100%; max-width: 30em; text-align: left; color: var(--muted); font-size: 17px; line-height: 1.45; }
+  .how b { color: var(--text); }
+  .how ol { margin: 6px 0 8px; padding-left: 1.3em; }
+  .how li { margin: 4px 0; }
 
   /* Ears log: shows each listening step on screen, for finding problems (Settings checkbox) */
   #debugLog {
@@ -196,6 +224,7 @@
   </div>
 
   <div id="caption" aria-live="polite"></div>
+  <div id="status" aria-hidden="true"><i></i><span id="statusText"></span></div>
   <pre id="debugLog" aria-hidden="true"></pre>
 
   <form id="askBar" autocomplete="off">
@@ -206,7 +235,16 @@
   <div id="start">
     <h1>Latha's Robot</h1>
     <button class="big" id="bStart" type="button">Wake me up</button>
-    <p>Tap my face to talk to me. Press and hold my face for 2 seconds for my settings.</p>
+    <div class="how" id="howStart">
+      <b>How to talk to me</b>
+      <ol>
+        <li>Say "Robot", then your question. For example: "Robot, tell me a joke."</li>
+        <li>Or tap my face. When the top says "Listening. Talk now", talk.</li>
+        <li>Tap me while I'm talking to stop me.</li>
+        <li>Hold my face for 2 seconds to open my settings.</li>
+      </ol>
+      The words at the top always show what I'm doing.
+    </div>
     <p class="small" id="startNote"></p>
   </div>
 
@@ -214,6 +252,7 @@
     <div class="panel">
       <h2 id="setTitle">Robot settings</h2>
       <div class="hint">Changes save on this device by themselves.</div>
+      <div class="how" id="howSettings" style="margin-top:14px"></div>
 
       <label for="fGreet">What I say when someone comes in</label>
       <textarea id="fGreet"></textarea>
@@ -256,7 +295,17 @@
         <option value="keyboard">The keyboard: tap my face, then the keyboard's microphone</option>
       </select>
       <div class="hint">If my ears don't work on this phone, I switch to the keyboard by myself.</div>
+
+      <label for="fPause">How long I wait when you stop talking</label>
+      <select id="fPause">
+        <option value="quick">Short (0.8 seconds): I answer fast</option>
+        <option value="normal">Normal (1.1 seconds)</option>
+        <option value="slow">Long (1.7 seconds): for people who pause a lot</option>
+      </select>
+      <div class="hint">If I start answering before you finish, pick Long. If I feel slow, pick Short.</div>
+
       <label class="check"><input type="checkbox" id="fHands"> Listen by myself after I greet someone or answer (no tap)</label>
+      <label class="check"><input type="checkbox" id="fStatus"> Show what I'm doing at the top of the screen</label>
       <label class="check"><input type="checkbox" id="fDebug"> Show what my ears are doing (for fixing problems)</label>
 
       <label for="fKey">Thinking key <span>(Claude API key)</span></label>
@@ -271,6 +320,7 @@
       <label for="fDaily">Most answers per day</label>
       <input type="number" id="fDaily" min="1" max="500" step="1" inputmode="numeric">
       <div class="hint" id="dailyText"></div>
+      <div class="hint" id="speedText"></div>
 
       <label for="fPeople">People I know</label>
       <textarea id="fPeople" placeholder="Priya - loves gardening, just got a puppy named Max"></textarea>
@@ -282,6 +332,7 @@
         <button class="btn primary" id="bDone" type="button">Done</button>
         <button class="btn" id="bReset" type="button">Reset to start values</button>
       </div>
+      <div class="hint" style="margin-top:14px">Robot version 10 (December 10, 2026)</div>
     </div>
   </div>
 
@@ -318,6 +369,8 @@
     listen: 'always',    // 'always' = ears always on, I answer after "Robot"; 'ears' = tap, then talk; 'keyboard' = ask box + keyboard mic
     listenV: 2,          // 2 = switched to always listening once (12/2)
     handsFree: true,     // after a greeting or an answer, listen by myself for a few seconds (no tap)
+    pause: 'normal',     // how long a pause means "done talking": quick / normal / slow
+    showStatus: true,    // big words at the top: what I'm doing right now
     debug: false,        // show the ears log on screen
     earsRetry: 1,        // 1 = went back to 'ears' once after Speech Recognition was turned on (12/2)
     daily: 100,          // most Claude answers per day (keeps use far inside the free monthly credits)
@@ -349,6 +402,7 @@
   const applyDebug = () => { document.body.classList.toggle('debug', !!S.debug); if (S.debug) $('debugLog').textContent = LOG.join('\n'); };
   const threshold = () => 0.09 * Math.pow(0.8, clamp(Number(S.sensitivity) || 5, 1, 10) - 1);
   const restMs = () => clamp(Number(S.rest) || DEFAULTS.rest, 5, 600) * 1000;
+  const pauseMs = () => ({ quick: 800, normal: 1100, slow: 1700 })[S.pause] || 1100;
   const applyPreview = () => document.body.classList.toggle('preview', !!S.preview);
 
   /* ---------- Page parts ---------- */
@@ -406,6 +460,16 @@
   }
 
   let sayToken = 0, speakTimer = null;
+  function makeUtterance(text) {
+    const u = new SpeechSynthesisUtterance(text);
+    const v = pickVoice();
+    if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = 'en-US'; }
+    u.pitch = clamp(Number(S.pitch) || 1, 0.5, 2);
+    u.rate = clamp(Number(S.rate) || 1, 0.6, 1.4);
+    u.volume = 1;
+    return u;
+  }
+  const speakMs = (text) => (String(text).split(/\s+/).length * 550) / clamp(Number(S.rate) || 1, 0.6, 1.4);
   function say(text, done) {
     if (listening) quietStop();             // never listen to myself
     const token = ++sayToken;
@@ -428,17 +492,65 @@
       return;
     }
     if (synth.speaking || synth.pending) { try { synth.cancel(); } catch (e) { /* ignore */ } }
-    const u = new SpeechSynthesisUtterance(text);
-    const v = pickVoice();
-    if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = 'en-US'; }
-    u.pitch = clamp(Number(S.pitch) || 1, 0.5, 2);
-    u.rate = clamp(Number(S.rate) || 1, 0.6, 1.4);
-    u.volume = 1;
+    const u = makeUtterance(text);
     u.onend = finish;
     u.onerror = finish;
     // Safety net: some phones never report that speech ended.
-    speakTimer = setTimeout(finish, 3000 + (text.split(/\s+/).length * 550) / u.rate);
+    speakTimer = setTimeout(finish, 3000 + speakMs(text));
     synth.speak(u);
+  }
+
+  // Talking while Claude is still writing: each sentence is spoken as soon as it arrives.
+  // sayStream(done) gives { add(sentence), end() }; done() runs after the last sentence is spoken.
+  function sayStream(done) {
+    if (listening) quietStop();
+    const token = ++sayToken;
+    clearTimeout(speakTimer);
+    if (synth && (synth.speaking || synth.pending)) { try { synth.cancel(); } catch (e) { /* ignore */ } }
+    let text = '', pending = 0, ended = false, finished = false, endBy = 0;
+    const st = { started: false, firstAt: 0 };
+    const finish = () => {
+      if (finished || token !== sayToken) return;
+      finished = true;
+      clearTimeout(speakTimer);
+      setSpeaking(false);
+      hideCaptionSoon();
+      if (done) done();
+      if (S.listen === 'always') scheduleLoop(700);
+    };
+    const check = () => { if (ended && pending <= 0) finish(); };
+    const watchdog = () => {                // safety net: some phones never report that speech ended
+      clearTimeout(speakTimer);
+      speakTimer = setTimeout(() => {
+        if (finished || token !== sayToken) return;
+        log('speech end never came: finishing');
+        if (synth) { try { synth.cancel(); } catch (e) { /* ignore */ } }
+        pending = 0; ended = true; finish();
+      }, Math.max(0, endBy - now()) + 3000);
+    };
+    st.add = (piece) => {
+      piece = cleanForSpeech(piece);
+      if (!piece || finished || token !== sayToken) return;
+      text = text ? text + ' ' + piece : piece;
+      if (!st.started) { st.started = true; st.firstAt = now(); }
+      log('say part: "' + piece.slice(0, 32) + '"');
+      showCaption(text);
+      setSpeaking(true);
+      pending++;
+      endBy = Math.max(endBy, now()) + speakMs(piece);
+      watchdog();
+      if (!synth || typeof SpeechSynthesisUtterance === 'undefined') {
+        setTimeout(() => { pending--; check(); }, Math.max(0, endBy - now()));
+        return;
+      }
+      const u = makeUtterance(piece);
+      let over = false;
+      u.onend = u.onerror = () => { if (over) return; over = true; pending--; check(); };
+      synth.speak(u);
+    };
+    st.end = () => { ended = true; check(); };
+    st.alive = () => !finished && token === sayToken;
+    return st;
   }
 
   /* ---------- What the robot does ---------- */
@@ -521,7 +633,23 @@
   }
 
   let listening = false, thinking = false, rec = null, heard = '', recError = '';
+  let earsReady = false, lastWordAt = 0;            // earsReady = the mic is really on; lastWordAt = when I last heard a word
   let listenTimer = null, silenceTimer = null, convo = [], lastTalkAt = -1e9;
+  const LISTEN_MAX_MS = 10000;                      // one listening turn lasts up to 10 seconds
+  const endTurn = () => (heard ? takeWords() : stopListening());
+
+  // Open the line to Claude while the person is still talking, so the answer starts sooner.
+  let warmAt = -1e9;
+  function warmBrain() {
+    if (!canTalk() || now() - warmAt < 30000) return;
+    warmAt = now();
+    try {
+      const l = document.createElement('link');
+      l.rel = 'preconnect'; l.href = 'https://api.anthropic.com'; l.crossOrigin = 'anonymous';
+      document.head.appendChild(l);
+      setTimeout(() => l.remove(), 15000);
+    } catch (e) { /* ignore */ }
+  }
   let autoListen = false, autoBlocked = false;      // autoBlocked = this phone needs a tap to listen
 
   // Always listening: my ears stay on; I answer when someone says "Robot" (or right after I greet or answer).
@@ -541,7 +669,7 @@
     clearTimeout(listenTimer); clearTimeout(silenceTimer); clearTimeout(endGuard);
     dot.classList.remove('listen', 'ear');
     const r = rec;
-    rec = null; listening = false;
+    rec = null; listening = false; earsReady = false;
     if (/^I'm listening/.test(caption.textContent)) caption.classList.remove('show');
     if (r) { try { r.abort(); } catch (e) { /* ignore */ } log('ears paused'); }
   }
@@ -562,7 +690,7 @@
     if (!SR) { log('no ears in this browser'); return false; }
     if (synth && (synth.speaking || synth.pending)) { log('stop talking to listen'); try { synth.cancel(); } catch (e) { /* ignore */ } }
     sayToken++; clearTimeout(speakTimer); setSpeaking(false); setHappy(false);
-    heard = ''; recError = ''; autoListen = !!auto;
+    heard = ''; recError = ''; autoListen = !!auto; earsReady = false;
     log('listen start (' + (auto ? 'by myself' : 'tap') + ')');
     let r;
     try {
@@ -576,7 +704,7 @@
     const showIt = () => !autoListen || inWindow();     // waiting quietly for "Robot" = no captions
     const status = (text) => { if (rec === r && listening && !heard && showIt()) showCaption(text); };
     r.onstart = () => log('ears on');
-    r.onaudiostart = () => { log('mic on'); status("I'm listening... (mic is on)"); };
+    r.onaudiostart = () => { if (rec === r) earsReady = true; log('mic on'); status("I'm listening..."); };
     r.onsoundstart = () => { log('hear sound'); status("I'm listening... (I hear sound)"); };
     r.onspeechstart = () => { log('hear talking'); status("I'm listening... (I hear talking)"); };
     r.onspeechend = () => log('talking stopped');
@@ -586,13 +714,17 @@
       let text = '';
       for (let i = 0; i < ev.results.length; i++) text += ev.results[i][0].transcript;
       heard = text.trim();
+      lastWordAt = now(); earsReady = true;
       log('words: "' + heard.slice(0, 40) + '"');
       if (heard && (showIt() || WAKE.test(heard))) {
         showCaption('"' + heard + '"');
         dot.classList.remove('ear'); dot.classList.add('listen');
+        warmBrain();
       }
       clearTimeout(silenceTimer);
-      silenceTimer = setTimeout(stopListening, 1600);   // a short pause = done talking
+      const last = ev.results[ev.results.length - 1];
+      if (heard && last && last.isFinal) { takeWords(); return; }   // the phone says the sentence is complete
+      silenceTimer = setTimeout(endTurn, pauseMs());               // a short pause = done talking
     };
     r.onerror = (ev) => {
       log('ERROR ' + ((ev && ev.error) || '?') + (ev && ev.message ? ': ' + ev.message : '') + (rec !== r ? ' (old)' : ''));
@@ -618,8 +750,19 @@
       dot.classList.add('ear');                         // ears on, waiting for "Robot"
     }
     clearTimeout(listenTimer);
-    listenTimer = setTimeout(stopListening, 10000);     // listen up to 10 seconds
+    listenTimer = setTimeout(endTurn, LISTEN_MAX_MS);   // listen up to 10 seconds
     return true;
+  }
+  // The person stopped talking: use the words right away instead of waiting for the phone to finish up.
+  function takeWords() {
+    clearTimeout(silenceTimer); clearTimeout(listenTimer);
+    if (!listening || !rec) return;
+    if (!heard) { stopListening(); return; }
+    const r = rec;
+    log('done talking: using the words now');
+    rec = null;                                       // late messages from this listening turn are ignored
+    try { r.abort(); } catch (e) { /* ignore */ }
+    onListenEnd();
   }
   let endGuard = null;
   function stopListening() {
@@ -637,7 +780,7 @@
   function onListenEnd() {
     clearTimeout(listenTimer); clearTimeout(silenceTimer); clearTimeout(endGuard);
     const was = listening;
-    listening = false; rec = null;
+    listening = false; rec = null; earsReady = false;
     dot.classList.remove('listen', 'ear');
     setAudioSession('auto');
     if (!was) return;
@@ -720,7 +863,8 @@
     const parts = [
       "You are Latha's robot: a small robot who lives by the front door of Latha's home and greets the people who come in.",
       'You talk like a strong, confident robot with a big, friendly heart.',
-      'Everything you write is spoken aloud by a robot voice, so answer in one or two short sentences (under 35 words), in plain words, with no emojis, lists or symbols.',
+      'Everything you write is spoken aloud by a robot voice, so answer in one or two short sentences (under 35 words), with no emojis, lists or symbols.',
+      'Use simple, everyday English words that anyone can follow, like a friendly person talking. Say the answer first, with no warm-up.',
       'Be warm, playful and kind, and keep everything family-friendly.',
       "About you: Latha built you from an old iPhone. Your camera only notices movement. You can't move, you can't see faces, and you don't remember people after they leave.",
       'If someone asks how you think, say that Claude, an AI made by Anthropic, helps you think.',
@@ -747,7 +891,9 @@
     }
     return t;
   }
-  async function askClaude(key, messages) {
+  // Ask Claude, and get the answer piece by piece as it is written (streaming).
+  // onText(piece) runs for each new piece of text. Returns { text, stop } or throws { kind }.
+  async function askClaude(key, messages, onText) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 20000);
     let res;
@@ -760,17 +906,25 @@
           'anthropic-version': '2026-10-21',
           'anthropic-dangerous-direct-browser-access': 'true'
         },
-        body: JSON.stringify({ model: MODEL, max_tokens: 150, system: systemPrompt(), messages: messages }),
+        body: JSON.stringify({
+          model: MODEL,
+          max_tokens: 300,
+          stream: true,                          // start talking while Claude is still writing
+          thinking: { type: 'disabled' },        // quick chat: no quiet "thinking" before the answer
+          output_config: { effort: 'low' },      // the fastest level
+          system: systemPrompt(),
+          messages: messages
+        }),
         signal: ctrl.signal
       });
     } catch (e) {
       clearTimeout(timer);
       throw { kind: navigator.onLine === false ? 'offline' : 'network' };
     }
-    clearTimeout(timer);
-    let data = null;
-    try { data = await res.json(); } catch (e) { /* not JSON */ }
     if (!res.ok) {
+      clearTimeout(timer);
+      let data = null;
+      try { data = await res.json(); } catch (e) { /* not JSON */ }
       const type = (data && data.error && data.error.type) || '';
       const msg = String((data && data.error && data.error.message) || '').toLowerCase();
       if (res.status === 401 || type === 'authentication_error') { setBrainRest('key'); throw { kind: 'key' }; }
@@ -779,10 +933,58 @@
       if (res.status === 429 || res.status === 529 || res.status >= 500) throw { kind: 'busy' };
       throw { kind: 'other' };
     }
-    const text = ((data && data.content) || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ');
-    const answer = cleanForSpeech(text, data && data.stop_reason);
-    if (!answer) throw { kind: 'other' };
-    return answer;
+    let text = '', stop = '', failed = '';
+    const onEvent = (raw) => {                   // one server-sent event: "event: ...\ndata: {...}"
+      let data = '';
+      raw.split(/\r?\n/).forEach((line) => { if (line.indexOf('data:') === 0) data += line.slice(5).trim(); });
+      if (!data) return;
+      let ev;
+      try { ev = JSON.parse(data); } catch (e) { return; }
+      if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta' && ev.delta.text) {
+        text += ev.delta.text;
+        if (onText) { try { onText(ev.delta.text); } catch (e) { log('speaking problem: ' + e.message); } }
+      } else if (ev.type === 'message_delta' && ev.delta && ev.delta.stop_reason) {
+        stop = ev.delta.stop_reason;
+      } else if (ev.type === 'error') {
+        const t = (ev.error && ev.error.type) || '';
+        failed = /overloaded|rate_limit|api_error|timeout/.test(t) ? 'busy' : 'other';
+        log('brain stream error: ' + t);
+      }
+    };
+    try {
+      if (res.body && res.body.getReader) {
+        const reader = res.body.getReader(), dec = new TextDecoder();
+        let buf = '', m;
+        for (;;) {
+          const part = await reader.read();
+          if (part.done) break;
+          buf += dec.decode(part.value, { stream: true });
+          while ((m = /\r?\n\r?\n/.exec(buf))) { onEvent(buf.slice(0, m.index)); buf = buf.slice(m.index + m[0].length); }
+        }
+        buf += dec.decode();
+        if (buf.trim()) onEvent(buf);
+      } else {
+        (await res.text()).split(/\r?\n\r?\n/).forEach(onEvent);
+      }
+    } catch (e) {                                // the connection broke partway
+      clearTimeout(timer);
+      if (!text) throw { kind: navigator.onLine === false ? 'offline' : 'network' };
+      return { text: text, stop: stop || 'cut' };
+    }
+    clearTimeout(timer);
+    if (!text && failed) throw { kind: failed };
+    if (!text && stop !== 'refusal') throw { kind: 'other' };
+    return { text: text, stop: stop };
+  }
+  function splitReady(buf) {                     // finished sentences that can be spoken now, and the rest
+    const ready = [];
+    const re = /[.!?]+["')\]]*\s+/g;
+    let start = 0, m;
+    while ((m = re.exec(buf))) {
+      const end = m.index + m[0].length;
+      if (buf.slice(start, end).trim().length >= 2) { ready.push(buf.slice(start, end)); start = end; }
+    }
+    return { ready: ready, rest: buf.slice(start) };
   }
   function problemLine(kind) {
     if (kind === 'credits') return 'My thinking brain is resting until my next credits come. But I can still say hello!';
@@ -793,6 +995,7 @@
     if (kind === 'limit') return "I'm all talked out for today! Come back tomorrow!";
     return 'Oops, my brain got a little mixed up. Please try again!';
   }
+  let lastSpeed = 0;                                      // seconds from the person's last word to my first word
   async function think(text) {
     const key = getKey();
     if (!key) { giggle(); return; }
@@ -803,22 +1006,50 @@
     convo.push({ role: 'user', content: text.slice(0, 500) });
     if (convo.length > 12) convo = convo.slice(-12);
     while (convo.length && convo[0].role !== 'user') convo.shift();
+    const t0 = now() - lastWordAt < 5000 ? lastWordAt : now();   // when the person stopped talking
     thinking = true;
     showCaption('Hmm, let me think...');
     log('thinking...');
-    let answer = '', kind = '';
-    try { answer = await askClaude(key, convo); } catch (e) { kind = (e && e.kind) || 'other'; }
-    log(answer ? 'answer came' : 'brain problem: ' + kind);
+    let st = null, buf = '', result = null, kind = '';
+    const afterTalk = () => { setHappy(false); lastGreetAt = now(); maybeAutoListen(); };
+    const speak = (piece) => {
+      if (settingsOpen) return;
+      if (!st) {                                          // the first sentence is ready: start talking now
+        thinking = false;
+        setHappy(true);
+        st = sayStream(afterTalk);
+        lastSpeed = (now() - t0) / 1000;
+        log('first words after ' + lastSpeed.toFixed(1) + ' s');
+      }
+      st.add(piece);
+    };
+    try {
+      result = await askClaude(key, convo, (piece) => {
+        buf += piece;
+        const s = splitReady(buf);
+        buf = s.rest;
+        s.ready.forEach(speak);
+      });
+    } catch (e) { kind = (e && e.kind) || 'other'; }
     thinking = false; lastMotionAt = now(); lastTalkAt = now();
-    if (answer) {
-      countAnswer();
-      convo.push({ role: 'assistant', content: answer });
-      setHappy(true);
-      say(answer, () => { setHappy(false); lastGreetAt = now(); maybeAutoListen(); });
-    } else {
-      convo.pop();                                        // forget the question that got no answer
-      say(problemLine(kind), () => { lastGreetAt = now(); });
+    if (result && result.stop === 'refusal') {           // Claude won't answer this one
+      log('brain said no (refusal)');
+      convo.pop();
+      say("Hmm, let's talk about something else!", afterTalk);
+      return;
     }
+    if (result) {
+      const tail = buf.trim();                            // the last bit; skipped if it was cut off mid-sentence
+      if (tail && (!st || (result.stop !== 'max_tokens' && result.stop !== 'cut'))) speak(tail);
+      log('answer done (' + (result.stop || '?') + ')');
+      countAnswer();
+      convo.push({ role: 'assistant', content: cleanForSpeech(result.text, result.stop) || '...' });
+      if (st) st.end();
+      return;
+    }
+    log('brain problem: ' + kind);
+    convo.pop();                                          // forget the question that got no answer
+    say(problemLine(kind), () => { lastGreetAt = now(); });
   }
 
   /* ---------- Camera: notices movement, never records ---------- */
@@ -899,6 +1130,38 @@
     if (settingsOpen) $('meterFill').style.width = clamp((motion / thr) * 50, 0, 100).toFixed(0) + '%';
   }
 
+  /* ---------- Status at the top: what I'm doing right now, in plain words ---------- */
+  const statusEl = $('status'), statusText = $('statusText');
+  let lastStatus = '';
+  function currentStatus() {
+    if (mode === 'start' || settingsOpen) return null;
+    if (askOpen) return ['listen', 'Tap the keyboard microphone and talk, then tap Send'];
+    if (speaking) return ['talk', 'Talking. Tap me to stop'];
+    if (thinking) return ['think', 'Thinking...'];
+    if (listening) {
+      const forMe = !autoListen || inWindow() || (!!heard && WAKE.test(heard));
+      if (!forMe) return ['wait', 'Say "Robot" and your question, or tap me'];
+      return earsReady ? ['listen', 'Listening. Talk now'] : ['ready', 'Getting ready to listen...'];
+    }
+    if (mode === 'sleepy') return ['sleep', 'Sleeping. Wave or tap me to wake me up'];
+    if (!canTalk()) return ['wait', 'Tap me. To talk with me, add my key in settings'];
+    if (alwaysOn()) return ['wait', 'Say "Robot" and your question, or tap me'];
+    if (useKeyboard()) return ['wait', 'Tap my face to ask me something'];
+    return ['wait', 'Tap my face, then talk'];
+  }
+  function updateStatus() {
+    const s = currentStatus();
+    document.body.classList.toggle('status-on', !!s && S.showStatus !== false);
+    face.classList.toggle('listening', !!s && s[0] === 'listen' && !askOpen);
+    if (!s) return;
+    const key = s[0] + '|' + s[1];
+    if (key === lastStatus) return;
+    lastStatus = key;
+    statusEl.className = s[0];
+    statusText.textContent = s[1];
+  }
+  setInterval(updateStatus, 150);                // its own timer, so it stays right even when animation slows down
+
   /* ---------- Animation: eyes, blinking, mouth, sleeping ---------- */
   const EYE_L = { x: 130, y: 130 }, EYE_R = { x: 270, y: 130 };
   function frame() {
@@ -975,8 +1238,9 @@
       dot.classList.remove('ear'); dot.classList.add('listen');
       showCaption("I'm listening... go ahead!");
       targetX = 0; targetY = -0.2; nextWander = now() + 10000;
+      warmBrain();
       clearTimeout(listenTimer);
-      listenTimer = setTimeout(stopListening, 10000);
+      listenTimer = setTimeout(endTurn, LISTEN_MAX_MS);
       return;
     }
     convoUntil = now() + 10000;
@@ -1021,7 +1285,8 @@
   const F = {
     greet: $('fGreet'), tap: $('fTap'), voice: $('fVoice'), pitch: $('fPitch'),
     rate: $('fRate'), sens: $('fSens'), rest: $('fRest'), preview: $('fPreview'),
-    daily: $('fDaily'), people: $('fPeople'), listen: $('fListen'), hands: $('fHands'), debug: $('fDebug')
+    daily: $('fDaily'), people: $('fPeople'), listen: $('fListen'), hands: $('fHands'), debug: $('fDebug'),
+    pause: $('fPause'), status: $('fStatus')
   };
   function fillVoices() {
     const sel = F.voice, want = S.voice;
@@ -1051,6 +1316,7 @@
     F.pitch.value = S.pitch; F.rate.value = S.rate; F.sens.value = S.sensitivity;
     F.rest.value = S.rest; F.preview.checked = !!S.preview;
     F.daily.value = S.daily; F.people.value = S.people || ''; F.listen.value = useKeyboard() ? 'keyboard' : (S.listen === 'always' ? 'always' : 'ears'); F.hands.checked = !!S.handsFree; F.debug.checked = !!S.debug;
+    F.pause.value = ['quick', 'normal', 'slow'].indexOf(S.pause) >= 0 ? S.pause : 'normal'; F.status.checked = S.showStatus !== false;
     fillVoices(); showNumbers(); showTalkStatus();
     $('meterText').textContent = camReady
       ? 'Green bar = movement right now. I say hello when it passes the white line.'
@@ -1068,6 +1334,8 @@
     S.listen = ['always', 'ears', 'keyboard'].indexOf(F.listen.value) >= 0 ? F.listen.value : 'always';
     S.handsFree = F.hands.checked;
     S.debug = F.debug.checked;
+    S.pause = ['quick', 'normal', 'slow'].indexOf(F.pause.value) >= 0 ? F.pause.value : 'normal';
+    S.showStatus = F.status.checked;
     if (S.listen === 'ears') autoBlocked = false;      // let me try hands-free again
     applyPreview(); applyDebug(); showNumbers(); save();
   }
@@ -1084,6 +1352,9 @@
     else s = 'Thinking key saved on this phone. Tap my face to talk to me!';
     $('talkStatus').textContent = s;
     $('dailyText').textContent = 'Answers today: ' + usedToday() + ' of ' + dailyLimit() + '. I use Claude Haiku 5.5, the cheapest model.';
+    $('speedText').textContent = lastSpeed
+      ? 'My last answer started ' + lastSpeed.toFixed(1) + ' seconds after you stopped talking.'
+      : '';
   }
   $('bSaveKey').addEventListener('click', () => {
     const v = $('fKey').value.trim();
@@ -1102,12 +1373,16 @@
     if (!k) { $('talkStatus').textContent = 'Paste the key in the box first.'; return; }
     $('talkStatus').textContent = 'Testing my brain...';
     say('Let me test my brain!');
+    const t = now();
+    let first = 0;
     try {
-      const a = await askClaude(k, [{ role: 'user', content: 'Say hello and tell me one fun fact, in one short sentence.' }]);
+      const a = await askClaude(k, [{ role: 'user', content: 'Say hello and tell me one fun fact, in one short sentence.' }], () => { if (!first) first = now(); });
+      const answer = cleanForSpeech(a.text, a.stop);
+      if (!answer) throw { kind: 'other' };
       unstore(KEY_REST); countAnswer();
       showTalkStatus();
-      $('talkStatus').textContent = 'My brain works! ' + $('talkStatus').textContent;
-      say(a);
+      $('talkStatus').textContent = 'My brain works! It started answering in ' + (((first || now()) - t) / 1000).toFixed(1) + ' seconds. ' + $('talkStatus').textContent;
+      say(answer);
     } catch (e) {
       const kind = (e && e.kind) || 'other';
       showTalkStatus();
@@ -1120,6 +1395,7 @@
     if (listening) quietStop();
     if (askOpen) closeAskBar();
     settingsOpen = true;
+    sayToken++; clearTimeout(speakTimer); setSpeaking(false); setHappy(false);   // stop talking (and any answer still coming)
     if (synth && (synth.speaking || synth.pending)) { try { synth.cancel(); } catch (e) { /* ignore */ } }
     fillForm();
     $('settings').classList.add('show');
@@ -1151,7 +1427,8 @@
   } catch (e) { /* ignore */ }
   applyPreview();
   applyDebug();
-  log('page ready: ears=' + (SR ? 'yes' : 'no') + ', mode=' + S.listen + ', hands-free=' + (S.handsFree ? 'on' : 'off') + ', key=' + (getKey() ? 'yes' : 'no'));
+  $('howSettings').innerHTML = $('howStart').innerHTML;   // the same "How to talk to me" steps in settings
+  log('page ready (version 10): ears=' + (SR ? 'yes' : 'no') + ', mode=' + S.listen + ', hands-free=' + (S.handsFree ? 'on' : 'off') + ', key=' + (getKey() ? 'yes' : 'no'));
   if (synth) {
     loadVoices();
     if ('onvoiceschanged' in synth) synth.onvoiceschanged = loadVoices;
