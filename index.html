@@ -332,7 +332,7 @@
         <button class="btn primary" id="bDone" type="button">Done</button>
         <button class="btn" id="bReset" type="button">Reset to start values</button>
       </div>
-      <div class="hint" style="margin-top:14px">Robot version 10 (December 10, 2026)</div>
+      <div class="hint" style="margin-top:14px">Robot version 11 (December 21, 2026)</div>
     </div>
   </div>
 
@@ -360,9 +360,9 @@
       "Hi! I am Latha's robot!"
     ].join('\n'),
     voice: '',
-    pitch: 0.6,          // low = deep, strong robot voice
-    rate: 0.95,
-    voiceStyle: 4,       // 4 = deep male robot voice (12/2; bumped so phones that saved older values switch too)
+    pitch: 1.0,          // natural, person-like voice (12/21: "respond like the voice call")
+    rate: 1.05,
+    voiceStyle: 5,       // 5 = natural voice (12/21; bumped so phones that saved the deep robot voice switch too)
     sensitivity: 5,
     rest: 20,
     preview: false,
@@ -449,13 +449,20 @@
     }
     const english = voices.filter((v) => /^en([-_]|$)/i.test(v.lang));
     const us = english.filter((v) => /^en[-_]us$/i.test(v.lang));
-    // Deep, robot-sounding male voices first (iPhone), then deep male voices (iPhone, Windows, Chrome).
-    const liked = ['Rocko', 'Ralph', 'Fred', 'Zarvox', 'Reed', 'Aaron', 'Daniel', 'Arthur', 'Guy', 'Christopher', 'David', 'Mark', 'Google UK English Male'];
-    const byName = (list, name) => list.find((x) => x.name === name || x.name.indexOf(name + ' ') === 0);
-    for (const name of liked) {
-      const v = byName(us, name) || byName(english, name) || english.find((x) => x.name.indexOf(name) !== -1);
+    // Natural, person-like voices first (12/21). The iPhone's free "Enhanced" and "Premium" voices sound the most human.
+    const novelty = /rocko|zarvox|trinoids|ralph|fred|albert|bahh|bells|boing|bubbles|cellos|wobble|whisper|jester|organ|superstar|good news|bad news|junior|kathy|grandma|grandpa|eddy|flo|reed|sandy|shelley/i;
+    const people = english.filter((v) => !novelty.test(v.name));
+    const tag = (v) => (v.name + ' ' + v.voiceURI).toLowerCase();
+    const best = (list) => list.find((v) => tag(v).indexOf('premium') !== -1) || list.find((v) => tag(v).indexOf('enhanced') !== -1);
+    const nice = ['Ava', 'Zoe', 'Evan', 'Nathan', 'Allison', 'Samantha', 'Susan', 'Tom', 'Nicky', 'Aaron', 'Joelle', 'Noelle', 'Microsoft Aria', 'Microsoft Jenny', 'Microsoft Guy', 'Google US English'];
+    const byName = (list, name) => list.find((x) => x.name === name || x.name.indexOf(name + ' ') === 0 || x.name.indexOf(name) !== -1);
+    const top = best(people.filter((v) => /^en[-_]us$/i.test(v.lang))) || best(people);
+    if (top) return top;
+    for (const name of nice) {
+      const v = byName(people.filter((x) => /^en[-_]us$/i.test(x.lang)), name) || byName(people, name);
       if (v) return v;
     }
+    if (people.length) return people.find((v) => v.default) || people[0];
     return english.find((v) => v.default) || english[0] || voices[0];
   }
 
@@ -653,6 +660,7 @@
   let autoListen = false, autoBlocked = false;      // autoBlocked = this phone needs a tap to listen
 
   // Always listening: my ears stay on; I answer when someone says "Robot" (or right after I greet or answer).
+  const CHAT_MS = 25000;                           // after a chat turn, 25 s with no need to say "Robot" (12/21: more like a real talk)
   let convoUntil = 0, loopTimer = null, loopErrors = 0;
   const WAKE = /\b(?:hey |hi |hello |ok |okay )?(?:robot|robo)\b[\s,.!?]*/i;
   const inWindow = () => now() < convoUntil;
@@ -677,7 +685,7 @@
   // Hands-free: after I greet someone or answer, I listen by myself for a few seconds.
   const handsFreeOn = () => !!S.handsFree && canTalk() && !useKeyboard() && !autoBlocked;
   function maybeAutoListen() {                      // runs after a greeting or an answer
-    convoUntil = now() + 10000;                     // for 10 seconds, nobody needs to say "Robot"
+    convoUntil = now() + CHAT_MS;                     // for 25 seconds, nobody needs to say "Robot"
     if (S.listen === 'always') { scheduleLoop(700); return; }
     if (!handsFreeOn()) { log('no hands-free: ' + (!S.handsFree ? 'turned off' : !canTalk() ? 'no key' : useKeyboard() ? 'keyboard mode' : 'phone needs a tap')); return; }
     setTimeout(() => {                                // let the voice fully finish first, so the mic isn't cut off
@@ -798,7 +806,7 @@
       loopErrors = 0;
       if (!q) {                                         // just "Robot!": answer, then listen for the question
         setHappy(true);
-        say("Yes? I'm listening!", () => { setHappy(false); convoUntil = now() + 10000; });
+        say("Yes? I'm listening!", () => { setHappy(false); convoUntil = now() + CHAT_MS; });
         return;
       }
       think(q);
@@ -863,7 +871,7 @@
     const parts = [
       "You are Latha's robot: a small robot who lives by the front door of Latha's home and greets the people who come in.",
       'You talk like a strong, confident robot with a big, friendly heart.',
-      'Everything you write is spoken aloud by a robot voice, so answer in one or two short sentences (under 35 words), with no emojis, lists or symbols.',
+      'Everything you write is spoken aloud, so answer like a friend in a real conversation: one or two short sentences (under 35 words), with no emojis, lists or symbols.',
       'Use simple, everyday English words that anyone can follow, like a friendly person talking. Say the answer first, with no warm-up.',
       'Be warm, playful and kind, and keep everything family-friendly.',
       "About you: Latha built you from an old iPhone. Your camera only notices movement. You can't move, you can't see faces, and you don't remember people after they leave.",
@@ -1234,7 +1242,7 @@
     if (mode === 'sleepy') wakeUp();
     if (askOpen) { closeAskBar(); hideCaptionSoon(); return; }   // tap the face again = never mind
     if (listening) {                              // already listening: keep listening, and take any words (no "Robot" needed)
-      convoUntil = now() + 10000;
+      convoUntil = now() + CHAT_MS;
       dot.classList.remove('ear'); dot.classList.add('listen');
       showCaption("I'm listening... go ahead!");
       targetX = 0; targetY = -0.2; nextWander = now() + 10000;
@@ -1243,7 +1251,7 @@
       listenTimer = setTimeout(endTurn, LISTEN_MAX_MS);
       return;
     }
-    convoUntil = now() + 10000;
+    convoUntil = now() + CHAT_MS;
     if (thinking) return;
     if (canTalk()) {
       if (useKeyboard()) { openAskBar(); return; }
@@ -1292,7 +1300,7 @@
     const sel = F.voice, want = S.voice;
     sel.textContent = '';
     const auto = document.createElement('option');
-    auto.value = ''; auto.textContent = 'Automatic (deep robot voice)';
+    auto.value = ''; auto.textContent = 'Automatic (natural voice)';
     sel.appendChild(auto);
     const isEn = (v) => /^en([-_]|$)/i.test(v.lang);
     voices.slice()
