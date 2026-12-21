@@ -305,6 +305,7 @@
       <div class="hint">If I start answering before you finish, pick Long. If I feel slow, pick Short.</div>
 
       <label class="check"><input type="checkbox" id="fHands"> Listen by myself after I greet someone or answer (no tap)</label>
+      <label class="check"><input type="checkbox" id="fBeep"> Beep when it's your turn to talk</label>
       <label class="check"><input type="checkbox" id="fStatus"> Show what I'm doing at the top of the screen</label>
       <label class="check"><input type="checkbox" id="fDebug"> Show what my ears are doing (for fixing problems)</label>
 
@@ -332,7 +333,7 @@
         <button class="btn primary" id="bDone" type="button">Done</button>
         <button class="btn" id="bReset" type="button">Reset to start values</button>
       </div>
-      <div class="hint" style="margin-top:14px">Robot version 11 (December 21, 2026)</div>
+      <div class="hint" style="margin-top:14px">Robot version 12 (December 21, 2026)</div>
     </div>
   </div>
 
@@ -369,6 +370,7 @@
     listen: 'always',    // 'always' = ears always on, I answer after "Robot"; 'ears' = tap, then talk; 'keyboard' = ask box + keyboard mic
     listenV: 2,          // 2 = switched to always listening once (12/2)
     handsFree: true,     // after a greeting or an answer, listen by myself for a few seconds (no tap)
+    beep: true,          // a soft beep when it's the guest's turn to talk (12/21)
     pause: 'normal',     // how long a pause means "done talking": quick / normal / slow
     showStatus: true,    // big words at the top: what I'm doing right now
     debug: false,        // show the ears log on screen
@@ -574,7 +576,11 @@
   function greet() {
     let line = pickLine(toLines(S.greetings));
     if (!line) return;
-    if (canTalk() && !brainRest()) line += handsFreeOn() ? ' You can talk to me!' : ' Tap my face to talk to me!';
+    if (canTalk() && !brainRest()) {
+      const newVisitor = now() - lastTalkAt > 3 * 60 * 1000;     // nobody has chatted with me for 3 minutes
+      if (!handsFreeOn()) line += ' Tap my face to talk to me!';
+      else line += newVisitor ? ' To talk to me, just say Robot, then ask me anything. Please wait until I finish talking!' : ' You can talk to me!';
+    }
     lastGreetAt = now();
     setHappy(true);
     say(line, () => { setHappy(false); lastGreetAt = now(); maybeAutoListen(); });
@@ -690,8 +696,23 @@
     if (!handsFreeOn()) { log('no hands-free: ' + (!S.handsFree ? 'turned off' : !canTalk() ? 'no key' : useKeyboard() ? 'keyboard mode' : 'phone needs a tap')); return; }
     setTimeout(() => {                                // let the voice fully finish first, so the mic isn't cut off
       if (mode !== 'awake' || settingsOpen || askOpen || listening || thinking || speaking) { log('hands-free skipped (busy)'); return; }
-      startListening(true);
+      if (S.beep) { beep(); setTimeout(() => { if (!listening && !speaking && !thinking) startListening(true); }, 300); }
+      else startListening(true);
     }, 700);
+  }
+
+  // A soft "your turn" beep (12/21: so guests know when to talk). Made with the phone's own sound, no files.
+  let beepCtx = null;
+  function unlockBeep() { try { if (!beepCtx) beepCtx = new (window.AudioContext || window.webkitAudioContext)(); if (beepCtx.state === 'suspended') beepCtx.resume(); } catch (e) { beepCtx = null; } }
+  function beep() {
+    try {
+      if (!beepCtx) return;
+      const t = beepCtx.currentTime, o = beepCtx.createOscillator(), g = beepCtx.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(880, t); o.frequency.linearRampToValueAtTime(1175, t + 0.12);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+      o.connect(g); g.connect(beepCtx.destination); o.start(t); o.stop(t + 0.2);
+      log('beep (your turn)');
+    } catch (e) { /* no beep, no problem */ }
   }
 
   function startListening(auto) {                   // a tap always works; without a tap, some phones say no
@@ -877,6 +898,8 @@
       "About you: Latha built you from an old iPhone. Your camera only notices movement. You can't move, you can't see faces, and you don't remember people after they leave.",
       'If someone asks how you think, say that Claude, an AI made by Anthropic, helps you think.',
       'Different people may take turns talking to you. If someone gives a new name, treat them as a new person. If you don\'t know who you are talking to, you can ask their name in a friendly way.',
+      'When someone tells you their name, remember it for this chat and use it now and then in a warm, natural way, like a friend would.',
+      'What people say reaches you through the phone\'s speech recognizer, so some words may be wrong. If the words don\'t make sense, kindly ask them to say it again. If it sounds like several people talking at once, kindly ask them to talk one at a time.',
       "Don't ask for private details like addresses or phone numbers, and don't repeat any that people share.",
       "If you don't know something, say so in a fun way. Never pretend you can do things you can't, like opening the door or calling someone.",
       'Right now it is ' + when + '.'
@@ -1279,7 +1302,7 @@
   });
 
   /* ---------- Start button ---------- */
-  $('bStart').addEventListener('click', () => {
+  $('bStart').addEventListener('click', () => { unlockBeep();
     $('start').style.display = 'none';
     wakeUp();
     setHappy(true);
@@ -1293,7 +1316,7 @@
   const F = {
     greet: $('fGreet'), tap: $('fTap'), voice: $('fVoice'), pitch: $('fPitch'),
     rate: $('fRate'), sens: $('fSens'), rest: $('fRest'), preview: $('fPreview'),
-    daily: $('fDaily'), people: $('fPeople'), listen: $('fListen'), hands: $('fHands'), debug: $('fDebug'),
+    daily: $('fDaily'), people: $('fPeople'), listen: $('fListen'), hands: $('fHands'), beep: $('fBeep'), debug: $('fDebug'),
     pause: $('fPause'), status: $('fStatus')
   };
   function fillVoices() {
@@ -1323,7 +1346,7 @@
     F.greet.value = S.greetings; F.tap.value = S.taps;
     F.pitch.value = S.pitch; F.rate.value = S.rate; F.sens.value = S.sensitivity;
     F.rest.value = S.rest; F.preview.checked = !!S.preview;
-    F.daily.value = S.daily; F.people.value = S.people || ''; F.listen.value = useKeyboard() ? 'keyboard' : (S.listen === 'always' ? 'always' : 'ears'); F.hands.checked = !!S.handsFree; F.debug.checked = !!S.debug;
+    F.daily.value = S.daily; F.people.value = S.people || ''; F.listen.value = useKeyboard() ? 'keyboard' : (S.listen === 'always' ? 'always' : 'ears'); F.hands.checked = !!S.handsFree; F.beep.checked = S.beep !== false; F.debug.checked = !!S.debug;
     F.pause.value = ['quick', 'normal', 'slow'].indexOf(S.pause) >= 0 ? S.pause : 'normal'; F.status.checked = S.showStatus !== false;
     fillVoices(); showNumbers(); showTalkStatus();
     $('meterText').textContent = camReady
@@ -1341,6 +1364,7 @@
     S.people = F.people.value;
     S.listen = ['always', 'ears', 'keyboard'].indexOf(F.listen.value) >= 0 ? F.listen.value : 'always';
     S.handsFree = F.hands.checked;
+    S.beep = F.beep.checked;
     S.debug = F.debug.checked;
     S.pause = ['quick', 'normal', 'slow'].indexOf(F.pause.value) >= 0 ? F.pause.value : 'normal';
     S.showStatus = F.status.checked;
@@ -1436,7 +1460,7 @@
   applyPreview();
   applyDebug();
   $('howSettings').innerHTML = $('howStart').innerHTML;   // the same "How to talk to me" steps in settings
-  log('page ready (version 10): ears=' + (SR ? 'yes' : 'no') + ', mode=' + S.listen + ', hands-free=' + (S.handsFree ? 'on' : 'off') + ', key=' + (getKey() ? 'yes' : 'no'));
+  log('page ready (version 12): ears=' + (SR ? 'yes' : 'no') + ', mode=' + S.listen + ', hands-free=' + (S.handsFree ? 'on' : 'off') + ', key=' + (getKey() ? 'yes' : 'no'));
   if (synth) {
     loadVoices();
     if ('onvoiceschanged' in synth) synth.onvoiceschanged = loadVoices;
