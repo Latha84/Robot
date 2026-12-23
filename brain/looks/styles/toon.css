@@ -1,0 +1,15 @@
+/* Cartoon Bujji: big white cartoon eyes with a coloured middle that looks around, bouncy white eyebrows that are
+   always there, a wide smile with dimples, round cheeks. Freckles Bujji adds freckles and orange cheeks. */
+body.look-toon .lk-lens .lk-outline { stroke-width: 6; }
+body.look-toon .lk-brow .b { stroke: #f3f7ff; stroke-width: 9; opacity: 1; }
+body.look-toon #face[data-expr=happy] .lk-brow .b, body.look-toon #face.happy .lk-brow .b, body.look-toon #face[data-expr=love] .lk-brow .b { transform: translateY(-8px); }
+body.look-toon #face[data-expr=sleepy] .lk-brow .b { transform: translateY(10px); opacity: .7; }
+body.look-toon #face[data-expr=talking] .lk-brow .b { animation: lkBrowBob .9s ease-in-out infinite alternate; }
+@keyframes lkBrowBob { from { transform: translateY(0); } to { transform: translateY(-5px); } }
+body.look-toon .lk-cheek .blush { opacity: .4; }
+body.look-toon .lk-cheek .freckles { opacity: .95; }
+body.look-toon #face[data-expr=happy] .lk-cheek .blush, body.look-toon #face.happy .lk-cheek .blush, body.look-toon #face[data-expr=love] .lk-cheek .blush { opacity: .9; transform: scale(1.2); }
+body.look-toon .lk-m .ln { stroke-width: 7; } body.look-toon .lk-m .rim { stroke-width: 6; }
+body.look-toon .lk-sleep .c { stroke: #f3f7ff; stroke-width: 9; }
+body.look-toon #face .arc { stroke-width: 14; }
+body.look-toon #face[data-expr=surprised] .lk-iris, body.look-toon #face[data-expr=scared] .lk-iris { }

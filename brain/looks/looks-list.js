@@ -1,0 +1,73 @@
+/*
+  Bujji's FACE LIST (the face library).
+  One line per face. To add a face: add one line here, and (only for a brand-new style) one CSS file in styles/.
+    id      short code, used in settings and file names (lowercase, dashes)
+    name    what Bujji calls it out loud
+    family  the group in the picker (one of FAMILIES below)
+    style   which CSS file draws it: styles/<style>.css (variants of a style share one file)
+    parts   what the face is made of (the parts kit in looks.js builds them):
+              eyes:  classic | round | oval | big | led | pixel | toon
+              mouth: classic | soft | cat | led | pixel | toon
+              extras: halo lashes longlashes brows cheeks stickers freckles shadow gem glasses bowtie headset
+                      bow flower starclip moonclip snowclip earmuffs horn hat visor antenna tv neon
+    fx      a moving background (optional): stars aurora confetti goldrain balloons snow kites lamps
+    vars    colours for this face only (optional); eye colours per state stay in their family on every face
+    desc    plain words about its colours, shape and mood (Bujji's matcher reads this too)
+    words   extra meaning words people may say for it (any language written in English letters is fine)
+*/
+(function (root) {
+  'use strict';
+  const FAMILIES = [
+    { id: 'Everyday', say: 'Everyday', words: 'everyday normal usual regular daily simple plain office work' },
+    { id: 'Cute', say: 'Cute', words: 'cute sweet pretty adorable kawaii girly dress up makeup cartoon' },
+    { id: 'Robot', say: 'Robot', words: 'robot robots robotic mechanical machine metal techy android cyborg' },
+    { id: 'Retro', say: 'Retro', words: 'retro pixel old school vintage video game arcade tv' },
+    { id: 'Party', say: 'Party', words: 'party parties celebration fun birthday new year confetti' },
+    { id: 'Night', say: 'Night', words: 'night bedtime sleepy sleep stars moon dream' },
+    { id: 'Festival', say: 'Festival', words: 'festival festivals season seasonal holiday holidays winter pandaga pandigai' }
+  ];
+
+  const LIST = [
+    // ---- Everyday ----
+    { id: 'day', name: 'Everyday Bujji', family: 'Everyday', style: 'day', parts: { eyes: 'round', mouth: 'soft', extras: ['halo', 'cheeks', 'brows'] }, desc: 'my normal everyday face: round friendly cyan eyes with shiny dots, a small smile and a soft glow', words: 'normal usual regular everyday default daily standard plain simple basic day daytime morning home friendly maamulu saadharana sadharana vazhakkamana' },
+    { id: 'classic', name: 'Classic Bujji', family: 'Everyday', style: 'classic', parts: { eyes: 'classic', mouth: 'classic', extras: [] }, desc: 'my first face from before: tall rounded cyan eyes, a thin smile and a blurry glow', words: 'classic old older first original previous before earlier the old one pazhaya paatha' },
+    { id: 'bright', name: 'Big and Bright Bujji', family: 'Everyday', style: 'bright', parts: { eyes: 'big', mouth: 'soft', extras: ['brows', 'cheeks'] }, desc: 'extra big bold eyes with thick white rings, easy to see from far away across the room', words: 'big bright bold clear high contrast contrast easy see far away visible large giant huge strong loud across the room peddha periya' },
+    { id: 'office', name: 'Office Bujji', family: 'Everyday', style: 'office', parts: { eyes: 'round', mouth: 'soft', extras: ['halo', 'brows', 'glasses', 'bowtie'] }, desc: 'calm and neat: little round glasses, a navy bow tie and soft blue grey colours', words: 'office work working professional business formal smart serious meeting teacher glasses specs spectacles nerd geek study studious bow tie bowtie neat desk boss manager kannadi kalladalu kalla jodu' },
+    { id: 'office-headset', name: 'Helper Desk Bujji', family: 'Everyday', style: 'office', parts: { eyes: 'round', mouth: 'soft', extras: ['halo', 'brows', 'headset'] }, desc: 'office face with a tiny headset and microphone, ready to help, soft blue grey', words: 'headset headphones earphones microphone mic help desk helpdesk helper call center customer support receptionist assistant operator calls phone' },
+    // ---- Cute ----
+    { id: 'cute', name: 'Cute Bujji', family: 'Cute', style: 'cute', parts: { eyes: 'round', mouth: 'soft', extras: ['halo', 'lashes', 'cheeks', 'brows', 'bow'] }, desc: 'round shiny eyes with big sparkles, little eyelashes, rosy pink cheeks and a pink bow', words: 'cute cutie sweet adorable lovely pretty bow ribbon pink bow girl girly baby aww soft muddu chinni andamaina azhagana azhagu chellam' },
+    { id: 'cute-mint', name: 'Mint Flower Bujji', family: 'Cute', style: 'cute', parts: { eyes: 'round', mouth: 'soft', extras: ['halo', 'lashes', 'cheeks', 'brows', 'flower'] }, vars: { '--lk-acc': '#7ff0c8', '--lk-acc2': '#fff3a6', '--lk-cheek': '#ffab8f' }, desc: 'cute round eyes with a mint green flower clip and peachy cheeks', words: 'flower floral mint green daisy blossom garden spring fresh poo poovu puvvu' },
+    { id: 'kawaii', name: 'Kawaii Pastel Bujji', family: 'Cute', style: 'kawaii', parts: { eyes: 'oval', mouth: 'cat', extras: ['halo', 'cheeks', 'brows', 'starclip'] }, desc: 'tall sparkly anime style eyes with star shines, a cat smile, peach blush lines and soft pastel colours', words: 'kawaii pastel pastels soft anime cat smile kitty kitten star eyes peach candy sweet japanese bubble' },
+    { id: 'kawaii-lilac', name: 'Lilac Dream Bujji', family: 'Cute', style: 'kawaii', parts: { eyes: 'oval', mouth: 'cat', extras: ['halo', 'cheeks', 'brows', 'starclip'] }, vars: { '--lk-acc': '#c9a8ff', '--lk-acc2': '#ffd6f5', '--lk-cheek': '#e7a6ff' }, desc: 'kawaii pastel face in lilac purple, with a little star clip', words: 'lilac lavender purple violet dreamy dream mauve grape' },
+    { id: 'unicorn', name: 'Unicorn Bujji', family: 'Cute', style: 'unicorn', parts: { eyes: 'oval', mouth: 'soft', extras: ['halo', 'lashes', 'cheeks', 'brows', 'horn'] }, fx: 'sparkle', desc: 'pastel rainbow unicorn: a little glowing horn, rainbow cheeks and twinkly sparkles', words: 'unicorn unicorns horn rainbow magic magical fairy fantasy pony sparkly glitter mythical princess colourful colorful' },
+    { id: 'dressup', name: 'Dress-up Bujji', family: 'Cute', style: 'dressup', parts: { eyes: 'oval', mouth: 'soft', extras: ['halo', 'longlashes', 'shadow', 'cheeks', 'stickers', 'gem', 'brows'] }, desc: 'playful cartoon dress-up: sparkly purple eyeshadow, long cartoon eyelashes, round blush stickers and a tiny gem', words: 'makeup make up dress up dressup dressed up eyeshadow eye shadow lashes eyelashes long lashes fancy fashion beauty salon gem jewel bindi pottu bottu sticker stickers sparkle dolled up' },
+    { id: 'dressup-rainbow', name: 'Rainbow Dress-up Bujji', family: 'Cute', style: 'dressup', parts: { eyes: 'oval', mouth: 'soft', extras: ['halo', 'longlashes', 'shadow', 'cheeks', 'stickers', 'gem', 'brows'] }, vars: { '--lk-shadow1': '#ff8fd0', '--lk-shadow2': '#ffd36f', '--lk-shadow3': '#8fe9ff', '--lk-gem': '#7dff9a' }, desc: 'dress-up face with rainbow eyeshadow, long cartoon lashes and star stickers', words: 'rainbow makeup colourful colorful bright makeup many colours rainbow eyeshadow' },
+    { id: 'toon', name: 'Cartoon Bujji', family: 'Cute', style: 'toon', parts: { eyes: 'toon', mouth: 'toon', extras: ['brows', 'cheeks'] }, desc: 'big white cartoon eyes with coloured centres that look around, bouncy eyebrows and a wide smile', words: 'cartoon cartoons toon comic funny goofy googly big eyes eyeballs eyebrows animated silly face expressive' },
+    { id: 'toon-freckle', name: 'Freckles Bujji', family: 'Cute', style: 'toon', parts: { eyes: 'toon', mouth: 'toon', extras: ['brows', 'cheeks', 'freckles'] }, vars: { '--lk-cheek': '#ff9a7a' }, desc: 'cartoon big eyes with cute freckles on the cheeks and a cheeky grin', words: 'freckles freckle spots dots cheeky playful mischief naughty orange cheeks' },
+    // ---- Robot ----
+    { id: 'robot', name: 'Robot Bujji', family: 'Robot', style: 'robot', parts: { eyes: 'led', mouth: 'led', extras: ['visor', 'antenna'] }, desc: 'a real robot: shiny steel visor with bolts, LED dot eyes, a scanner light, an antenna and a sound bar mouth', words: 'robot real robot robotic mechanical mechanic machine machines metal metallic steel silver grey iron chrome techy tech technology cyborg android droid bot futuristic future visor led lights circuit electronic computer scanner antenna sci fi space mecha engine gears yantram yanthram iyanthiram' },
+    { id: 'robot-gold', name: 'Golden Robot Bujji', family: 'Robot', style: 'robot', parts: { eyes: 'led', mouth: 'led', extras: ['visor', 'antenna'] }, vars: { '--lk-metal1': '#ffe7a3', '--lk-metal2': '#c8902a', '--lk-metal3': '#5a3a0c', '--lk-bolt': '#fff2c4' }, desc: 'robot face with a shiny gold visor, LED dot eyes and an antenna', words: 'gold golden brass shiny bling treasure royal king queen bangaram thangam' },
+    { id: 'robot-dark', name: 'Midnight Robot Bujji', family: 'Robot', style: 'robot', parts: { eyes: 'led', mouth: 'led', extras: ['visor', 'antenna'] }, vars: { '--lk-metal1': '#4a5570', '--lk-metal2': '#1a2030', '--lk-metal3': '#05070c', '--lk-bolt': '#8fa3c8' }, desc: 'a sleek black robot visor with bright glowing LED eyes', words: 'black dark stealth ninja sleek shadow cool night robot midnight secret agent spy' },
+    // ---- Retro ----
+    { id: 'pixel', name: 'Pixel Bujji', family: 'Retro', style: 'pixel', parts: { eyes: 'pixel', mouth: 'pixel', extras: ['cheeks'] }, desc: 'an 8 bit video game face made of chunky square pixels, with pixel hearts and stars', words: 'pixel pixels pixelated pixel art 8 bit eight bit 8bit retro video game videogame game arcade blocky blocks square squares old school digital computer game' },
+    { id: 'pixel-arcade', name: 'Arcade Bujji', family: 'Retro', style: 'pixel', parts: { eyes: 'pixel', mouth: 'pixel', extras: ['cheeks', 'neon'] }, vars: { '--lk-acc': '#ff5fd2', '--lk-acc2': '#8f7bff' }, desc: 'pixel face inside a glowing neon arcade frame in pink and purple', words: 'arcade neon frame glow glowing 80s eighties gamer gaming joystick pink purple border' },
+    { id: 'pixel-tv', name: 'Retro TV Bujji', family: 'Retro', style: 'pixel', parts: { eyes: 'pixel', mouth: 'pixel', extras: ['cheeks', 'tv'] }, desc: 'an old TV set with rabbit ear antennas, scan lines and pixel eyes', words: 'tv television telly old tv screen channel antenna antennas rabbit ears scan lines box monitor vintage tv petti' },
+    // ---- Party ----
+    { id: 'party', name: 'Party Bujji', family: 'Party', style: 'party', parts: { eyes: 'round', mouth: 'soft', extras: ['halo', 'cheeks', 'brows', 'hat'] }, fx: 'confetti', desc: 'party time: a striped party hat, falling confetti and sparkly eyes', words: 'party parties celebration celebrate fun confetti hat party hat festive dance function sambaram kondattam' },
+    { id: 'party-newyear', name: 'New Year Bujji', family: 'Party', style: 'party', parts: { eyes: 'round', mouth: 'soft', extras: ['halo', 'cheeks', 'brows', 'hat'] }, fx: 'goldrain', vars: { '--lk-acc': '#ffd36f', '--lk-acc2': '#fff6c8' }, desc: 'New Year sparkle: golden fireworks sparkles, a gold hat and golden confetti', words: 'new year newyear 2027 fireworks countdown midnight gold sparkle happy new year puthandu kotha samvatsaram' },
+    { id: 'party-birthday', name: 'Birthday Bujji', family: 'Party', style: 'party', parts: { eyes: 'round', mouth: 'soft', extras: ['halo', 'cheeks', 'brows', 'hat'] }, fx: 'balloons', vars: { '--lk-acc': '#7dd3ff', '--lk-acc2': '#ff8fc8' }, desc: 'birthday fun: colourful balloons floating up, a party hat and a big smile', words: 'birthday bday balloons balloon cake candles happy birthday puttina roju piranthanaal' },
+    // ---- Night ----
+    { id: 'night', name: 'Starry Night Bujji', family: 'Night', style: 'night', parts: { eyes: 'round', mouth: 'soft', extras: ['halo', 'lashes', 'cheeks', 'brows', 'moonclip'] }, fx: 'stars', desc: 'bedtime face: soft blue glow, twinkling stars and a little moon clip', words: 'night starry stars star bedtime sleepy sleep sleeping dream dreamy calm cozy cosy blue dark blue nighttime good night lullaby raatri ratri iravu thookam thookkam nidra' },
+    { id: 'night-moon', name: 'Moonlight Bujji', family: 'Night', style: 'night', parts: { eyes: 'round', mouth: 'soft', extras: ['halo', 'lashes', 'cheeks', 'brows', 'moonclip'] }, fx: 'stars', vars: { '--lk-acc': '#e2d4ff', '--lk-sky': '#140c2a' }, desc: 'a big smiling crescent moon and a gentle lavender glow', words: 'moon moonlight moony crescent lavender purple night chandamama chandrudu nila nilavu' },
+    { id: 'night-aurora', name: 'Northern Lights Bujji', family: 'Night', style: 'night', parts: { eyes: 'round', mouth: 'soft', extras: ['halo', 'lashes', 'cheeks', 'brows'] }, fx: 'aurora', desc: 'soft green and teal sky ribbons like the northern lights, with twinkling stars', words: 'aurora northern lights sky lights green sky teal ribbons magical night polar' },
+    // ---- Festival ----
+    { id: 'season-snow', name: 'Snowy Bujji', family: 'Festival', style: 'season', parts: { eyes: 'round', mouth: 'soft', extras: ['halo', 'cheeks', 'brows', 'earmuffs'] }, fx: 'snow', desc: 'winter face: falling snow and cosy red earmuffs', words: 'snow snowy winter cold snowflake snowflakes christmas xmas holiday december frosty frost ice icy chilly cosy earmuffs chali kulir' },
+    { id: 'season-kite', name: 'Kite Festival Bujji', family: 'Festival', style: 'season', parts: { eyes: 'round', mouth: 'soft', extras: ['halo', 'cheeks', 'brows'] }, fx: 'kites', vars: { '--lk-acc': '#ffb347' }, desc: 'Sankranti and Pongal: colourful kites flying in a sunny sky', words: 'kite kites sankranti sankranthi makar pongal harvest sunny sun sky january gaalipatam galipatam pattam' },
+    { id: 'season-diwali', name: 'Diwali Lights Bujji', family: 'Festival', style: 'season', parts: { eyes: 'round', mouth: 'soft', extras: ['halo', 'cheeks', 'brows'] }, fx: 'lamps', vars: { '--lk-acc': '#ffc36b' }, desc: 'festival of lights: little glowing diya lamps and warm golden sparkles', words: 'diwali deepavali deepawali lights light lamp lamps diya diyas deepam vilakku festival of lights rangoli golden warm' }
+  ];
+
+  // brain v14.5: the merged kit starts on 'classic' (today's face exactly) until she picks a face herself
+  const api = { FAMILIES: FAMILIES, LIST: LIST, DEFAULT: 'classic' };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.BujjiLooks = api;
+})(typeof window !== 'undefined' ? window : globalThis);

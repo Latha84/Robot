@@ -1,0 +1,28 @@
+/* Robot Bujji (real robot): a shiny metal visor with bolts and side pods, LED-dot eyes behind dark glass,
+   a slow scanner light while I wait, an antenna for my ear light, a sound-bar mouth that dances when I talk.
+   Hearts, stars, happy eyes and the "ouch" X turn into LED dots too. Golden and Midnight only change the metal. */
+body.look-robot { --lk-metal1: #eef3fa; --lk-metal2: #95a3b5; --lk-metal3: #3a4452; --lk-bolt: #f4f8ff; }
+body.look-robot .lk-visor .pod { fill: var(--lk-metal2); stroke: var(--lk-metal3); stroke-width: 2; }
+body.look-robot .lk-visor .shell { stroke: #000; stroke-opacity: .55; stroke-width: 2.5; }
+body.look-robot .lk-visor .glass { fill: #02050a; stroke: #000; stroke-width: 3; }
+body.look-robot .lk-visor .glare { fill: none; stroke: #fff; stroke-opacity: .13; stroke-width: 6; stroke-linecap: round; }
+body.look-robot .lk-visor .bolt { fill: var(--lk-bolt); stroke: var(--lk-metal3); stroke-width: 1.4; }
+body.look-robot .lk-scan { fill: #fff; opacity: .07; animation: lkScan 3.8s ease-in-out infinite alternate; }
+body.look-robot #face:not([data-expr=waiting]) .lk-scan { opacity: 0; }
+@keyframes lkScan { from { transform: translateX(28px); } to { transform: translateX(296px); } }
+body.look-robot .lk-scan-lines { opacity: .3; }
+body.look-robot .lk-antenna .rod { stroke: var(--lk-metal2); stroke-width: 4.5; stroke-linecap: round; }
+body.look-robot .lk-antenna .ring { fill: none; stroke: var(--lk-metal1); stroke-width: 3; }
+body.look-robot .lk-lens .hi1 { fill: #fff; opacity: .75; }
+body.look-robot .lk-halo { display: none; }
+/* LED versions of the special eyes */
+body.look-robot #face .arc, body.look-robot #face .b-heart, body.look-robot #face .b-star, body.look-robot #face .b-x { display: none !important; }
+body.look-robot #face.b-heart .lk-px-heart { display: inline; fill: #ff6fae; }
+body.look-robot #face.b-star .lk-px-star { display: inline; fill: #ffe36f; }
+body.look-robot #face.b-x .lk-px-x { display: inline; fill: var(--eye); }
+body.look-robot #face.b-happy .lk-px-arc, body.look-robot #face.happy .lk-px-arc, body.look-robot #face .b-closed .lk-px-arc { display: inline; fill: var(--eye); }
+body.look-robot #face.b-heart .lk-px-arc, body.look-robot #face.b-star .lk-px-arc, body.look-robot #face.b-x .lk-px-arc, body.look-robot #face.b-spiral .lk-px-arc { display: none; }
+body.look-robot #face .b-spiral path { stroke-dasharray: .1 9; stroke-width: 7.5; }
+body.look-robot .lk-heart-hi { display: none !important; }
+body.look-robot .lk-m .bar { fill: var(--eye); }
+body.look-robot.lk-trail #bThink { transform: translate(116px, -8px); }

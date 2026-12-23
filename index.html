@@ -5,6 +5,9 @@
   The camera only watches for movement. Nothing from the camera is recorded or sent anywhere.
   Talking back: tap the face, speak, and the words (text only) go to Claude for a short answer.
   The Claude API key is typed into Settings on the phone and saved there only. It is never in this file.
+  Version 13 adds the robot car (wheels): the phone sends small drive commands through the owner's own
+  relay ("mailbox") on Cloudflare to the car's ESP32 board. The relay address and the car key are typed
+  into Settings and saved on this phone only. "Stop" is handled right here on the phone, at once.
 -->
 <html lang="en">
 <head>
@@ -13,9 +16,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Latha's Robot">
+<meta name="apple-mobile-web-app-title" content="Bujji">
 <meta name="theme-color" content="#070b18">
-<title>Latha's Robot</title>
+<title>Bujji</title>
 <link rel="preconnect" href="https://api.anthropic.com" crossorigin>
 <style>
   :root {
@@ -163,7 +166,7 @@
   .panel label span { color: var(--muted); font-weight: 400; }
   .hint { margin-top: 6px; font-size: 14px; line-height: 1.4; color: var(--muted); }
   .panel h3 { margin: 30px 0 0; font-size: 19px; }
-  textarea, select, input[type=number], input[type=password] {
+  textarea, select, input[type=number], input[type=password], input[type=url], input[type=text] {
     width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
     background: var(--field); color: var(--text); font: inherit; font-size: 17px;
     -webkit-user-select: text; user-select: text;
@@ -181,6 +184,37 @@
   .meter b { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; background: #fff; }
   .panel label.check { display: flex; align-items: center; gap: 10px; }
   .check input { width: 22px; height: 22px; margin: 0; }
+
+  /* Robot car (v13): status chip, Drive button, drive pad */
+  #carChip { display: none; margin-left: 4px; padding: 2px 10px; border-radius: 999px; font-size: .62em; font-weight: 700; background: #26355a; color: var(--text); white-space: nowrap; }
+  #carChip.show { display: inline-block; }
+  #carChip.ok { background: #1d5a33; }
+  #carChip.move { background: #1f4f8f; }
+  #carChip.warn { background: #7a5a12; }
+  #carChip.bad { background: #7a1f2b; }
+  #bDrive {
+    position: fixed; right: 14px; bottom: calc(env(safe-area-inset-bottom) + 14px); z-index: 6; display: none;
+    font: inherit; font-size: 18px; font-weight: 700; padding: 12px 20px; border-radius: 999px;
+    border: 1px solid var(--line); background: rgba(16, 26, 48, .9); color: var(--text); cursor: pointer;
+  }
+  body.car-on #bDrive { display: block; }
+  #pad {
+    position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 16; display: none;
+    flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    padding: calc(env(safe-area-inset-top) + 12px) 12px calc(env(safe-area-inset-bottom) + 12px);
+    background: rgba(3, 6, 14, .88); touch-action: none;
+  }
+  #pad.show { display: flex; }
+  #padInfo { font-size: 18px; color: var(--text); text-align: center; min-height: 1.4em; max-width: 30em; }
+  .padgrid { display: grid; grid-template-columns: repeat(3, min(25vw, 25vh, 120px)); grid-template-rows: repeat(3, min(25vw, 25vh, 120px)); gap: 10px; }
+  .pbtn { font: inherit; font-size: 40px; font-weight: 700; border-radius: 22px; border: 2px solid var(--line); background: #16233f; color: var(--text); touch-action: none; cursor: pointer; }
+  .pbtn.held { background: var(--eye); color: #04202a; }
+  .pbtn.stop { background: #b3263a; border-color: #ff6b7d; font-size: 22px; color: #fff; }
+  .padrow { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+  .seg .btn { min-width: 92px; }
+  .seg .btn.on { background: var(--eye); border-color: transparent; color: #04202a; }
+  .keyshow { margin-top: 12px; padding: 14px; border-radius: 12px; border: 1px solid var(--eye); background: var(--field); }
+  .keyshow b { display: block; margin: 6px 0; font: 700 26px/1.3 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 1px; -webkit-user-select: all; user-select: all; }
 </style>
 </head>
 <body>
@@ -224,7 +258,7 @@
   </div>
 
   <div id="caption" aria-live="polite"></div>
-  <div id="status" aria-hidden="true"><i></i><span id="statusText"></span></div>
+  <div id="status" aria-hidden="true"><i></i><span id="statusText"></span><span id="carChip"></span></div>
   <pre id="debugLog" aria-hidden="true"></pre>
 
   <form id="askBar" autocomplete="off">
@@ -232,16 +266,37 @@
     <button class="btn primary" id="askSend" type="submit">Send</button>
   </form>
 
+  <button id="bDrive" type="button" aria-label="Drive the car">Drive</button>
+  <div id="pad" role="dialog" aria-modal="true" aria-label="Drive the car">
+    <div id="padInfo">Car: connecting...</div>
+    <div class="padgrid">
+      <span></span><button class="pbtn" data-dir="f" type="button" aria-label="Forward">&#9650;</button><span></span>
+      <button class="pbtn" data-dir="l" type="button" aria-label="Turn left">&#9664;</button><button class="pbtn stop" id="padStop" type="button">STOP</button><button class="pbtn" data-dir="r" type="button" aria-label="Turn right">&#9654;</button>
+      <span></span><button class="pbtn" data-dir="b" type="button" aria-label="Back">&#9660;</button><span></span>
+    </div>
+    <div class="hint" style="text-align:center">Hold an arrow to drive. Let go to stop.</div>
+    <div class="padrow seg" id="padSpeed">
+      <button class="btn" type="button" data-sp="slow">Slow</button><button class="btn" type="button" data-sp="normal">Normal</button><button class="btn" type="button" data-sp="fast">Fast</button>
+    </div>
+    <div class="padrow">
+      <button class="btn" type="button" id="padSpin">Spin</button>
+      <button class="btn" type="button" id="padDance">Dance</button>
+      <button class="btn primary" type="button" id="padClose">Close</button>
+    </div>
+  </div>
+
   <div id="start">
-    <h1>Latha's Robot</h1>
+    <h1>Bujji</h1>
+    <div class="how" style="margin-top:-6px;text-align:center">Latha's robot</div>
     <button class="big" id="bStart" type="button">Wake me up</button>
     <div class="how" id="howStart">
       <b>How to talk to me</b>
       <ol>
-        <li>Say "Robot", then your question. For example: "Robot, tell me a joke."</li>
+        <li>Say "Bujji", then your question. For example: "Bujji, tell me a joke." Say "Bujji, what can you do?" to see my skills.</li>
         <li>Or tap my face. When the top says "Listening. Talk now", talk.</li>
         <li>Tap me while I'm talking to stop me.</li>
         <li>Hold my face for 2 seconds to open my settings.</li>
+        <li class="howCar" hidden>My wheels: "Bujji, go forward", "Bujji, turn left", "Bujji, dance". Say "Stop" any time, or tap me.</li>
       </ol>
       The words at the top always show what I'm doing.
     </div>
@@ -290,7 +345,7 @@
 
       <label for="fListen">How I hear you</label>
       <select id="fListen">
-        <option value="always">Always listening: say "Robot" (or tap my face), then talk</option>
+        <option value="always">Always listening: say "Bujji" (or tap my face), then talk</option>
         <option value="ears">Tap my face, then talk</option>
         <option value="keyboard">The keyboard: tap my face, then the keyboard's microphone</option>
       </select>
@@ -327,16 +382,84 @@
       <textarea id="fPeople" placeholder="Priya - loves gardening, just got a puppy named Max"></textarea>
       <div class="hint">One person per line: name, a dash, then a few friendly notes. When someone tells me their name, I can ask how things are going. Keep it light: hobbies and good news, nothing private.</div>
 
-      <div class="hint" style="margin-top:22px">The camera only watches for movement, and its pictures never leave this phone. When someone talks to me, Apple's speech service turns the words into text. Only that text, plus your notes about people, goes to Claude so I can answer.</div>
+      <h3>Robot car (my wheels)</h3>
+      <div class="hint" id="carStatusText"></div>
+
+      <label for="fRelay">Relay address</label>
+      <input type="url" id="fRelay" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="wss://robot-relay.(name).workers.dev">
+
+      <label for="fCarKey">Car key</label>
+      <input type="password" id="fCarKey" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="Type or paste the car key">
+      <div class="hint">The same car key goes in three places: here, on the car's setup page, and in the relay. It stays on this phone.</div>
+      <div class="row">
+        <button class="btn primary" id="bCarSave" type="button">Save car link</button>
+        <button class="btn" id="bCarTest" type="button">Test car link</button>
+      </div>
+      <div class="row">
+        <button class="btn" id="bCarNew" type="button">Make a new car key</button>
+        <button class="btn" id="bCarShow" type="button">Show car key</button>
+        <button class="btn" id="bCarRemove" type="button">Remove car key</button>
+      </div>
+      <div class="keyshow" id="carKeyBox" hidden>
+        Car key (no screenshot or photo, please):
+        <b id="carKeyText"></b>
+        <div class="row" style="margin-top:6px">
+          <button class="btn" id="bCarCopy" type="button">Copy</button>
+          <button class="btn" id="bCarHide" type="button">Hide</button>
+        </div>
+      </div>
+
+      <label for="fCarSpeed">Top speed</label>
+      <select id="fCarSpeed">
+        <option value="slow">Slow (best for the first days)</option>
+        <option value="normal">Normal</option>
+        <option value="fast">Fast</option>
+      </select>
+      <label class="check"><input type="checkbox" id="fCarVoice"> Drive when someone asks me out loud ("Bujji, go forward")</label>
+      <div class="hint" id="carInfo"></div>
+
+      <h3>My brain: extra skills</h3>
+      <div class="hint">Faces at the door, languages, music, games, seeing, memory, the party translator and more. Everything here is saved on this phone only.</div>
+      <div id="brainSettings"></div>
+
+      <div class="hint" style="margin-top:22px">The camera watches for movement, and (if you add faces) recognizes the people you added, all on this phone. A picture goes to Claude only when someone asks "what do you see" or "find the ...", and the screen flashes when it does. When someone talks to me, Apple's speech service turns the words into text. Only that text, plus your notes about people, goes to Claude so I can answer. Drive commands go from this phone through your own relay on Cloudflare to the car.</div>
 
       <div class="row" style="margin-top:20px">
         <button class="btn primary" id="bDone" type="button">Done</button>
         <button class="btn" id="bReset" type="button">Reset to start values</button>
       </div>
-      <div class="hint" style="margin-top:14px">Robot version 12 (December 21, 2026)</div>
+      <div class="hint" style="margin-top:14px">Robot version 14 (December 22, 2026)</div>
     </div>
   </div>
 
+<!-- v14: the robot's brain (extra skills). Plain scripts, saved on this phone only; no names, faces or keys in them. -->
+<script src="brain/core.js?v=14.5"></script>
+<script src="brain/libs.js?v=14.5"></script>
+<script src="brain/eyes.js?v=14.5"></script>
+<script src="brain/talk.js?v=14.5"></script>
+<script src="brain/lang.js?v=14.5"></script>
+<script src="brain/bargein.js?v=14.5"></script>
+<script src="brain/sensors.js?v=14.5"></script>
+<script src="brain/music.js?v=14.5"></script>
+<script src="brain/vision.js?v=14.5"></script>
+<script src="brain/faces.js?v=14.5"></script>
+<script src="brain/modes.js?v=14.5"></script>
+<script src="brain/memory.js?v=14.5"></script>
+<script src="brain/translator.js?v=14.5"></script>
+<script src="brain/quick.js?v=14.5"></script>
+<script src="brain/helpers.js?v=14.5"></script>
+<script src="brain/kitchen.js?v=14.5"></script>
+<script src="brain/maps.js?v=14.5"></script>
+<script src="brain/tutor.js?v=14.5"></script>
+<script src="brain/referee.js?v=14.5"></script>
+<script src="brain/owner.js?v=14.5"></script>
+<script src="brain/routes.js?v=14.5"></script>
+<script src="brain/kidhelper.js?v=14.5"></script>
+<script src="brain/photo.js?v=14.5"></script>
+<script src="brain/funpack.js?v=14.5"></script>
+<script src="brain/looks/looks-list.js?v=14.5"></script>
+<script src="brain/looks/looks-match.js?v=14.5"></script>
+<script src="brain/looks/looks.js?v=14.5"></script>
 <script>
 (() => {
   'use strict';
@@ -350,15 +473,15 @@
   const KEY = 'lathaRobot.settings.v1';
   const DEFAULTS = {
     greetings: [
-      "Welcome! I am Latha's robot!",
+      "Welcome! I am Bujji, Latha's robot!",
       "Hello! Welcome in!",
       "Hi there! So nice to see you!",
-      "Welcome! I'm Latha's robot. Have a wonderful day!"
+      "Welcome! I'm Bujji, Latha's robot. Have a wonderful day!"
     ].join('\n'),
     taps: [
       "Hee hee! That tickles!",
       "Boop! Hello, friend!",
-      "Hi! I am Latha's robot!"
+      "Hi! I am Bujji, Latha's robot!"
     ].join('\n'),
     voice: '',
     pitch: 1.0,          // natural, person-like voice (12/21: "respond like the voice call")
@@ -376,7 +499,10 @@
     debug: false,        // show the ears log on screen
     earsRetry: 1,        // 1 = went back to 'ears' once after Speech Recognition was turned on (12/2)
     daily: 100,          // most Claude answers per day (keeps use far inside the free monthly credits)
-    people: ''           // "Name - friendly notes", one per line (stays on this phone; sent to Claude only when talking)
+    people: '',          // "Name - friendly notes", one per line (stays on this phone; sent to Claude only when talking)
+    carRelay: '',        // v13: the relay address, like wss://robot-relay.NAME.workers.dev (the car key is kept separately)
+    carSpeed: 'slow',    // v13: top speed for the wheels: slow / normal / fast
+    carVoice: true       // v13: drive when someone asks out loud
   };
   let S = Object.assign({}, DEFAULTS);
   let savedRaw = null;                      // what this phone saved before (used for one-time updates)
@@ -392,6 +518,12 @@
   }
   // One-time: try my own ears again (Speech Recognition for Safari was turned on after I switched to the keyboard).
   if (savedRaw && savedRaw.earsRetry !== DEFAULTS.earsRetry) { S.listen = 'ears'; S.earsRetry = DEFAULTS.earsRetry; save(); }
+  // v14 one-time: my name is Bujji. Only the old start lines change; lines Latha wrote herself stay as they are.
+  if (savedRaw && savedRaw.nameV !== 1) {
+    S.greetings = String(S.greetings || '').replace(/I am Latha's robot!/g, "I am Bujji, Latha's robot!").replace(/I'm Latha's robot\./g, "I'm Bujji, Latha's robot.");
+    S.taps = String(S.taps || '').replace(/I am Latha's robot!/g, "I am Bujji, Latha's robot!");
+    S.nameV = 1; save();
+  }
   // One-time: switch to always listening (asked for 12/2: "wake it up, then go and talk").
   if (savedRaw && savedRaw.listenV !== DEFAULTS.listenV) { S.listen = 'always'; S.listenV = DEFAULTS.listenV; save(); }
   const toLines = (text) => String(text || '').split('\n').map((s) => s.trim()).filter(Boolean);
@@ -420,7 +552,26 @@
   const SLEEP_AFTER_MS = 2 * 60 * 1000;     // doze off after 2 minutes with nobody around
 
   const setHappy = (on) => { happy = on; face.classList.toggle('happy', on); };
-  const setSpeaking = (on) => { speaking = on; face.classList.toggle('talking', on); };
+  // v14: no pop-ups (her rule). A button that needs a yes asks "Tap again..." on itself for 4 seconds.
+  function tapTwice(btn, ask) {
+    if (btn._armed && Date.now() - btn._armed < 4000) { btn._armed = 0; btn.textContent = btn._label; return true; }
+    if (!btn._label) btn._label = btn.textContent;
+    btn._armed = Date.now(); btn.textContent = ask;
+    setTimeout(() => { if (btn._armed && Date.now() - btn._armed >= 3900) { btn._armed = 0; btn.textContent = btn._label; } }, 4000);
+    return false;
+  }
+  // perf-lab P04: the status words and the eyes change in the SAME moment as what I'm doing (not up to 150 ms later).
+  let statusKick = false;
+  function kickStatus() {
+    if (statusKick) return;
+    statusKick = true;
+    Promise.resolve().then(() => { statusKick = false; try { updateStatus(); } catch (e) { /* not ready yet */ } });
+  }
+  const setSpeaking = (on) => {
+    const was = speaking;
+    speaking = on; face.classList.toggle('talking', on); kickStatus();
+    if (window.Brain && Brain.bargein && was !== on) { if (on) Brain.bargein.start(caption.textContent); else Brain.bargein.stop(); }   // v14: "stop" / "wait" while I talk
+  };
   const setMode = (m) => { mode = m; face.classList.toggle('sleepy', m === 'sleepy'); };
 
   /* ---------- Caption ---------- */
@@ -471,11 +622,17 @@
   let sayToken = 0, speakTimer = null;
   function makeUtterance(text) {
     const u = new SpeechSynthesisUtterance(text);
-    const v = pickVoice();
-    if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = 'en-US'; }
-    u.pitch = clamp(Number(S.pitch) || 1, 0.5, 2);
-    u.rate = clamp(Number(S.rate) || 1, 0.6, 1.4);
+    const B = window.Brain;
+    const bv = B && B.lang ? B.lang.voiceFor(text) : null;          // v14: a Tamil/Telugu voice for Tamil/Telugu letters
+    const v = bv || pickVoice();
+    if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = (B && B.lang && B.lang.langTagFor(text)) || 'en-US'; }
+    const mv = B && B.modes ? B.modes.voice() : { rate: 1, pitch: 1 };   // v14: the mode's voice (calm = slower, party = livelier)
+    u.pitch = clamp((Number(S.pitch) || 1) * mv.pitch, 0.5, 2);
+    u.rate = clamp((Number(S.rate) || 1) * mv.rate, 0.6, 1.4);
     u.volume = 1;
+    if (B && B.eyes) u.onboundary = () => B.eyes.word();           // v14: the mouth pops on each word
+    if (B && B.bargein) B.bargein.setSpoken(text);                  // my own words never stop me
+    if (B && B.quick) B.quick.noteSpoken(text);                      // for "Bujji, say that again"
     return u;
   }
   const speakMs = (text) => (String(text).split(/\s+/).length * 550) / clamp(Number(S.rate) || 1, 0.6, 1.4);
@@ -579,11 +736,15 @@
     if (canTalk() && !brainRest()) {
       const newVisitor = now() - lastTalkAt > 3 * 60 * 1000;     // nobody has chatted with me for 3 minutes
       if (!handsFreeOn()) line += ' Tap my face to talk to me!';
-      else line += newVisitor ? ' To talk to me, just say Robot, then ask me anything. Please wait until I finish talking!' : ' You can talk to me!';
+      else line += newVisitor ? ' To talk to me, just say Bujji, then ask me anything. Please wait until I finish talking!' : ' You can talk to me!';
     }
     lastGreetAt = now();
-    setHappy(true);
-    say(line, () => { setHappy(false); lastGreetAt = now(); maybeAutoListen(); });
+    const go = (extra) => {                            // v14: the first greeting each morning adds the weather
+      setHappy(true);
+      say((extra ? extra + ' ' : '') + line, () => { setHappy(false); lastGreetAt = now(); maybeAutoListen(); });
+    };
+    if (window.Brain && Brain.memory) Brain.memory.morningLine().then(go, () => go(''));
+    else go('');
   }
   function giggle() {
     const line = pickLine(toLines(S.taps));
@@ -604,8 +765,16 @@
       if (autoListen && !heard && !inWindow()) quietStop();   // my ears were only waiting for "Robot": greet first
       else return;
     }
+    if (window.Brain && Brain.faces && Brain.faces.enabled() && !Brain.state.has('translating')) {   // v14: greet friends by name
+      if (faceLooking) return;
+      faceLooking = true; lastGreetAt = now();
+      Brain.faces.onSomeone(video).then((done) => { faceLooking = false; lastGreetAt = now(); if (!done) greet(); },
+        () => { faceLooking = false; greet(); });
+      return;
+    }
     greet();
   }
+  let faceLooking = false;
 
   /* ---------- Talking back: listen, think with Claude, answer out loud ---------- */
   const MODEL = 'claude-haiku-5-5';                 // the cheapest, fastest Claude model
@@ -646,6 +815,8 @@
   }
 
   let listening = false, thinking = false, rec = null, heard = '', recError = '';
+  let gotIt = false, gotItTimer = null;           // perf-lab P04: "Got it": the words stopped for a moment (I show it at once)
+  const clearGotIt = () => { clearTimeout(gotItTimer); if (gotIt) { gotIt = false; kickStatus(); } };
   let earsReady = false, lastWordAt = 0;            // earsReady = the mic is really on; lastWordAt = when I last heard a word
   let listenTimer = null, silenceTimer = null, convo = [], lastTalkAt = -1e9;
   const LISTEN_MAX_MS = 10000;                      // one listening turn lasts up to 10 seconds
@@ -668,7 +839,7 @@
   // Always listening: my ears stay on; I answer when someone says "Robot" (or right after I greet or answer).
   const CHAT_MS = 25000;                           // after a chat turn, 25 s with no need to say "Robot" (12/21: more like a real talk)
   let convoUntil = 0, loopTimer = null, loopErrors = 0;
-  const WAKE = /\b(?:hey |hi |hello |ok |okay )?(?:robot|robo)\b[\s,.!?]*/i;
+  const WAKE = /(?:\b(?:hey |hi |hello |ok |okay )?(?:bujji|buji|bujjy|bujjie|budji|robot|robo)\b|^\W*(?:hey |hi |hello |ok |okay )?(?:boogie|budgie|booji|bujee|bougie)\b|బుజ్జి|புஜ்ஜி|ரோபோ|ரோபாட்|రోబో|రోబోట్)[\s,.!?]*/i;   // v14: "Bujji" (and ways a recognizer writes it; the unsure ones only at the start). "Robot" still works.
   const inWindow = () => now() < convoUntil;
   const alwaysOn = () => S.listen === 'always' && !!SR && canTalk() && !autoBlocked;
   function scheduleLoop(delay) {
@@ -676,11 +847,12 @@
     if (!alwaysOn()) return;
     loopTimer = setTimeout(() => {
       if (!alwaysOn() || mode === 'start' || settingsOpen || askOpen || listening || thinking || speaking) return;
+      if (window.Brain && (Brain.state.has('translating') || Brain.state.has('tamilEars'))) return;     // v14: the Tamil ears have the microphone
       startListening(true);
     }, delay == null ? 600 : delay);
   }
   function quietStop() {                            // stop my ears with no message (before I talk, greet or open settings)
-    clearTimeout(listenTimer); clearTimeout(silenceTimer); clearTimeout(endGuard);
+    clearTimeout(listenTimer); clearTimeout(silenceTimer); clearTimeout(endGuard); clearGotIt(); kickStatus();
     dot.classList.remove('listen', 'ear');
     const r = rec;
     rec = null; listening = false; earsReady = false;
@@ -691,7 +863,7 @@
   // Hands-free: after I greet someone or answer, I listen by myself for a few seconds.
   const handsFreeOn = () => !!S.handsFree && canTalk() && !useKeyboard() && !autoBlocked;
   function maybeAutoListen() {                      // runs after a greeting or an answer
-    convoUntil = now() + CHAT_MS;                     // for 25 seconds, nobody needs to say "Robot"
+    convoUntil = now() + CHAT_MS + (window.Brain && Brain.extraChatMs ? Brain.extraChatMs() : 0);   // v14: longer while cooking or tutoring
     if (S.listen === 'always') { scheduleLoop(700); return; }
     if (!handsFreeOn()) { log('no hands-free: ' + (!S.handsFree ? 'turned off' : !canTalk() ? 'no key' : useKeyboard() ? 'keyboard mode' : 'phone needs a tap')); return; }
     setTimeout(() => {                                // let the voice fully finish first, so the mic isn't cut off
@@ -703,7 +875,7 @@
 
   // A soft "your turn" beep (12/21: so guests know when to talk). Made with the phone's own sound, no files.
   let beepCtx = null;
-  function unlockBeep() { try { if (!beepCtx) beepCtx = new (window.AudioContext || window.webkitAudioContext)(); if (beepCtx.state === 'suspended') beepCtx.resume(); } catch (e) { beepCtx = null; } }
+  function unlockBeep() { try { if (!beepCtx) beepCtx = (window.Brain && Brain.audio) ? Brain.audio() : new (window.AudioContext || window.webkitAudioContext)();   /* perf-lab P01: one shared sound engine */ if (beepCtx.state === 'suspended') beepCtx.resume(); } catch (e) { beepCtx = null; } }
   function beep() {
     try {
       if (!beepCtx) return;
@@ -715,6 +887,7 @@
     } catch (e) { /* no beep, no problem */ }
   }
 
+  let lastListenLang = 'en-US';
   function startListening(auto) {                   // a tap always works; without a tap, some phones say no
     if (!SR) { log('no ears in this browser'); return false; }
     if (synth && (synth.speaking || synth.pending)) { log('stop talking to listen'); try { synth.cancel(); } catch (e) { /* ignore */ } }
@@ -724,7 +897,8 @@
     let r;
     try {
       r = new SR();
-      r.lang = 'en-US';
+      r.lang = window.Brain && Brain.lang ? Brain.lang.listenLang() : 'en-US';   // v14: the speaker's language (if this phone can)
+      lastListenLang = r.lang;
       r.interimResults = true;
       r.continuous = false;
       r.maxAlternatives = 1;
@@ -735,7 +909,7 @@
     r.onstart = () => log('ears on');
     r.onaudiostart = () => { if (rec === r) earsReady = true; log('mic on'); status("I'm listening..."); };
     r.onsoundstart = () => { log('hear sound'); status("I'm listening... (I hear sound)"); };
-    r.onspeechstart = () => { log('hear talking'); status("I'm listening... (I hear talking)"); };
+    r.onspeechstart = () => { log('hear talking'); status("I'm listening... (I hear talking)"); if (window.Brain && Brain.eyes) Brain.eyes.voiceLevel(0.7); };
     r.onspeechend = () => log('talking stopped');
     r.onaudioend = () => log('mic off');
     r.onresult = (ev) => {
@@ -744,21 +918,33 @@
       for (let i = 0; i < ev.results.length; i++) text += ev.results[i][0].transcript;
       heard = text.trim();
       lastWordAt = now(); earsReady = true;
+      if (window.Brain && Brain.eyes) Brain.eyes.voiceLevel(1);
       log('words: "' + heard.slice(0, 40) + '"');
+      const lastPart = ev.results[ev.results.length - 1];
+      if (heard && carStopCheck(heard)) {               // "stop" while the car moves: stop now, don't wait for the sentence to end
+        log('car stopped by voice');
+        quietStop(); setHappy(false); say('Stopped!');
+        return;
+      }
+      if (heard && !(lastPart && lastPart.isFinal) && brainHeard(heard, true)) { quietStop(); scheduleLoop(700); return; }
       if (heard && (showIt() || WAKE.test(heard))) {
         showCaption('"' + heard + '"');
         dot.classList.remove('ear'); dot.classList.add('listen');
         warmBrain();
       }
-      clearTimeout(silenceTimer);
+      clearTimeout(silenceTimer); clearGotIt();
       const last = ev.results[ev.results.length - 1];
       if (heard && last && last.isFinal) { takeWords(); return; }   // the phone says the sentence is complete
       silenceTimer = setTimeout(endTurn, pauseMs());               // a short pause = done talking
+      if (heard && (showIt() || WAKE.test(heard))) {               // perf-lab P04: show "Got it" early; I still wait the full pause
+        gotItTimer = setTimeout(() => { if (rec === r && listening && heard) { gotIt = true; kickStatus(); } }, Math.round(pauseMs() * 0.45));
+      }
     };
     r.onerror = (ev) => {
       log('ERROR ' + ((ev && ev.error) || '?') + (ev && ev.message ? ': ' + ev.message : '') + (rec !== r ? ' (old)' : ''));
       if (rec !== r) return;
       recError = (ev && ev.error) || 'error';
+      if (recError === 'language-not-supported' && window.Brain && Brain.lang) Brain.lang.noteHeard('', r.lang, recError);
       const quiet = recError === 'aborted' || recError === 'no-speech';   // iPhones say "aborted" when nobody talked
       if (listening && !quiet) showCaption('Listening problem: ' + recError);
     };
@@ -770,7 +956,7 @@
       if (auto) autoBlocked = true;                     // this phone wants a tap first
       return false;
     }
-    listening = true;
+    listening = true; kickStatus();
     if (showIt()) {
       dot.classList.add('listen');
       showCaption("I'm listening...");
@@ -784,7 +970,7 @@
   }
   // The person stopped talking: use the words right away instead of waiting for the phone to finish up.
   function takeWords() {
-    clearTimeout(silenceTimer); clearTimeout(listenTimer);
+    clearTimeout(silenceTimer); clearTimeout(listenTimer); clearTimeout(gotItTimer);
     if (!listening || !rec) return;
     if (!heard) { stopListening(); return; }
     const r = rec;
@@ -795,7 +981,7 @@
   }
   let endGuard = null;
   function stopListening() {
-    clearTimeout(listenTimer); clearTimeout(silenceTimer);
+    clearTimeout(listenTimer); clearTimeout(silenceTimer); clearTimeout(gotItTimer);
     if (rec && listening) {
       const r = rec;
       log('stop listening');
@@ -807,17 +993,26 @@
     }
   }
   function onListenEnd() {
-    clearTimeout(listenTimer); clearTimeout(silenceTimer); clearTimeout(endGuard);
+    clearTimeout(listenTimer); clearTimeout(silenceTimer); clearTimeout(endGuard); clearTimeout(gotItTimer);
     const was = listening;
-    listening = false; rec = null; earsReady = false;
+    listening = false; rec = null; earsReady = false; gotIt = false; kickStatus();
     dot.classList.remove('listen', 'ear');
     setAudioSession('auto');
     if (!was) return;
+    if (window.Brain && Brain.lang && (heard || !autoListen || inWindow())) Brain.lang.noteHeard(heard, lastListenLang);   // v14
     if (heard) {
       let q = heard;
       if (autoListen && !inWindow()) {                  // outside a chat, I only answer when someone says "Robot"
         const m = heard.match(WAKE);
-        if (!m) { log('not for me (no "Robot")'); loopErrors = 0; scheduleLoop(300); return; }
+        if (!m) {
+          if (window.Brain && Brain.openEars()) {     // v14: "next step", "pause", "louder", "Done!" with no "Bujji"
+            let took = false;
+            try { took = !!Brain.handleHeard(heard, { open: true }); } catch (e) { log('open ears: ' + e.message); }
+            if (took) { loopErrors = 0; scheduleLoop(700); return; }
+          }
+          if (window.Brain) Brain.emit('overheard', heard);   // v14: only the gossip reporter uses this, and only while it is on
+          log('not for me (no "Bujji")'); loopErrors = 0; scheduleLoop(300); return;
+        }
         q = heard.slice(m.index + m[0].length).trim();
       } else {
         q = heard.replace(WAKE, '').trim() || heard;    // "Robot, what time is it?" -> "what time is it?"
@@ -830,7 +1025,7 @@
         say("Yes? I'm listening!", () => { setHappy(false); convoUntil = now() + CHAT_MS; });
         return;
       }
-      think(q);
+      routeHeard(q, 'voice');
       return;
     }
     if (autoListen) {                                   // nobody talked: stop quietly, no message
@@ -881,7 +1076,7 @@
     closeAskBar();
     if (!text) { hideCaptionSoon(); return; }
     showCaption('"' + text + '"');
-    think(text);
+    routeHeard(text, 'typed');
   });
 
   function peopleNotes() {
@@ -890,12 +1085,12 @@
   function systemPrompt() {
     const when = new Date().toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
     const parts = [
-      "You are Latha's robot: a small robot who lives by the front door of Latha's home and greets the people who come in.",
+      "You are Bujji, Latha's robot: a small robot who lives by the front door of Latha's home and greets the people who come in.",
       'You talk like a strong, confident robot with a big, friendly heart.',
       'Everything you write is spoken aloud, so answer like a friend in a real conversation: one or two short sentences (under 35 words), with no emojis, lists or symbols.',
       'Use simple, everyday English words that anyone can follow, like a friendly person talking. Say the answer first, with no warm-up.',
       'Be warm, playful and kind, and keep everything family-friendly.',
-      "About you: Latha built you from an old iPhone. Your camera only notices movement. You can't move, you can't see faces, and you don't remember people after they leave.",
+      "About you: Latha built you from an old iPhone. " + (window.Brain ? 'You have a camera: you can look and describe what you see when asked, find things, follow people, greet the friends Latha added by name at the door, and say who is in front of you. You can play songs and videos, show maps and drive times, help cook step by step, teach kids math and science step by step, host party games as the Sanchalak, set timers, keep a shopping list, and remember small things people ask you to remember. ' : 'Your camera only notices movement. ') + carPromptLine() + (window.Brain ? '' : " You can't see faces, and you don't remember people after they leave."),
       'If someone asks how you think, say that Claude, an AI made by Anthropic, helps you think.',
       'Different people may take turns talking to you. If someone gives a new name, treat them as a new person. If you don\'t know who you are talking to, you can ask their name in a friendly way.',
       'When someone tells you their name, remember it for this chat and use it now and then in a warm, natural way, like a friend would.',
@@ -904,6 +1099,12 @@
       "If you don't know something, say so in a fun way. Never pretend you can do things you can't, like opening the door or calling someone.",
       'Right now it is ' + when + '.'
     ];
+    if (activeTools().length) {
+      parts.push('When you use a tool, you may say a brief sentence first. If no tool can express what the user asked for, say so instead of guessing. Do not include internal or system XML tags in your response.');
+    }
+    for (const fn of extraPrompts) {                   // parts added by other modules (RobotApp.registerPrompt)
+      try { const extra = fn(); if (extra) parts.push(String(extra)); } catch (e) { log('prompt part failed: ' + e.message); }
+    }
     const notes = peopleNotes();
     if (notes) {
       parts.push('Here are notes from Latha about friends and family you may meet. Use a person\'s notes only after they tell you their name, and only to be friendly, like asking how something from their notes is going. Never read the notes out, and never tell one person what the notes say about someone else.\n' + notes);
@@ -912,6 +1113,8 @@
   }
   function cleanForSpeech(text, stop) {
     let t = String(text || '')
+      .replace(/<[^>]{1,60}>/g, ' ')                     // tag-looking text (never spoken)
+      .replace(/\{[^{}]{0,300}\}/g, ' ')                // JSON-looking text (never spoken)
       .replace(/[*_#`>~|]/g, '')
       .replace(/\p{Extended_Pictographic}/gu, '')
       .replace(/\s+/g, ' ')
@@ -923,10 +1126,36 @@
     return t;
   }
   // Ask Claude, and get the answer piece by piece as it is written (streaming).
-  // onText(piece) runs for each new piece of text. Returns { text, stop } or throws { kind }.
-  async function askClaude(key, messages, onText) {
+  // onText(piece) runs for each new piece of text. opts.tools = [{ def, run }] (v13: the drive tool),
+  // opts.onTool(block) runs as soon as a tool call is complete. Returns { text, stop, blocks } or throws { kind }.
+  let askCtrl = null, askStopped = false;            // so "stop talking" can cut an answer off
+  // If the API ever refuses the tool format (HTTP 400), step down once per page load instead of failing:
+  // 2 = strict tools with streamed input, 1 = strict tools only, 0 = no tools (just talk; quick voice drive still works).
+  let toolMode = 2;
+  function toolDefs(tools) {
+    return tools.map((t) => { const d = Object.assign({}, t.def); if (toolMode < 2) delete d.eager_input_streaming; return d; });
+  }
+  async function askClaude(key, messages, onText, opts) {
+    opts = opts || {};
+    if (window.Brain && Brain.claudeBlocked && Brain.claudeBlocked()) throw { kind: 'private' };   // Wave 1 (C3): no Claude call in her room
+    const tools = opts.tools || [];
     const ctrl = new AbortController();
+    askCtrl = ctrl; askStopped = false;
     const timer = setTimeout(() => ctrl.abort(), 20000);
+    const body = {
+      model: MODEL,
+      max_tokens: window.Brain && Brain.modes ? Math.max(300, Brain.modes.maxTokens()) : 300,   // v14: stories need more
+      stream: true,                          // start talking while Claude is still writing
+      thinking: { type: 'disabled' },        // quick chat: no quiet "thinking" before the answer
+      output_config: { effort: 'low' },      // the fastest level
+      system: systemPrompt(),
+      messages: messages
+    };
+    const sentTools = tools.length > 0 && toolMode > 0;
+    if (sentTools) {
+      body.tools = toolDefs(tools);
+      body.tool_choice = { type: 'auto', disable_parallel_tool_use: true };
+    }
     let res;
     try {
       res = await fetch('https://api.anthropic.com/v1/messages', {
@@ -937,19 +1166,12 @@
           'anthropic-version': '2026-10-21',
           'anthropic-dangerous-direct-browser-access': 'true'
         },
-        body: JSON.stringify({
-          model: MODEL,
-          max_tokens: 300,
-          stream: true,                          // start talking while Claude is still writing
-          thinking: { type: 'disabled' },        // quick chat: no quiet "thinking" before the answer
-          output_config: { effort: 'low' },      // the fastest level
-          system: systemPrompt(),
-          messages: messages
-        }),
+        body: JSON.stringify(body),
         signal: ctrl.signal
       });
     } catch (e) {
       clearTimeout(timer);
+      if (askStopped) throw { kind: 'stopped' };
       throw { kind: navigator.onLine === false ? 'offline' : 'network' };
     }
     if (!res.ok) {
@@ -960,20 +1182,36 @@
       const msg = String((data && data.error && data.error.message) || '').toLowerCase();
       if (res.status === 401 || type === 'authentication_error') { setBrainRest('key'); throw { kind: 'key' }; }
       if (res.status === 402 || type === 'billing_error' || /credit|billing|spend/.test(msg)) { setBrainRest('credits'); throw { kind: 'credits' }; }
+      if (res.status === 400 && sentTools) { log('API refused the request with tools: ' + msg.slice(0, 80)); throw { kind: 'tools400' }; }
       if (res.status === 403 || res.status === 404) throw { kind: 'blocked' };
       if (res.status === 429 || res.status === 529 || res.status >= 500) throw { kind: 'busy' };
       throw { kind: 'other' };
     }
     let text = '', stop = '', failed = '';
+    const blocks = [];                            // the answer's blocks in order: text and tool calls
     const onEvent = (raw) => {                   // one server-sent event: "event: ...\ndata: {...}"
       let data = '';
       raw.split(/\r?\n/).forEach((line) => { if (line.indexOf('data:') === 0) data += line.slice(5).trim(); });
       if (!data) return;
       let ev;
       try { ev = JSON.parse(data); } catch (e) { return; }
-      if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta' && ev.delta.text) {
+      if (ev.type === 'content_block_start' && ev.content_block) {
+        const b = ev.content_block;
+        if (b.type === 'tool_use') blocks[ev.index] = { type: 'tool_use', id: b.id, name: b.name, json: '', input: null };
+        else if (b.type === 'text') blocks[ev.index] = { type: 'text', text: '' };
+      } else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta' && ev.delta.text) {
         text += ev.delta.text;
+        if (blocks[ev.index] && blocks[ev.index].type === 'text') blocks[ev.index].text += ev.delta.text;
         if (onText) { try { onText(ev.delta.text); } catch (e) { log('speaking problem: ' + e.message); } }
+      } else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'input_json_delta') {
+        if (blocks[ev.index] && blocks[ev.index].type === 'tool_use') blocks[ev.index].json += ev.delta.partial_json || '';
+      } else if (ev.type === 'content_block_stop') {
+        const b = blocks[ev.index];
+        if (b && b.type === 'tool_use') {          // a complete tool call: check it, then run it right away
+          try { const v = JSON.parse(b.json || '{}'); b.input = v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch (e) { b.input = null; }
+          log('tool call: ' + b.name + (b.input ? '' : ' (could not read it)'));
+          if (opts.onTool) { try { opts.onTool(b); } catch (e) { log('tool problem: ' + e.message); } }
+        }
       } else if (ev.type === 'message_delta' && ev.delta && ev.delta.stop_reason) {
         stop = ev.delta.stop_reason;
       } else if (ev.type === 'error') {
@@ -997,15 +1235,17 @@
       } else {
         (await res.text()).split(/\r?\n\r?\n/).forEach(onEvent);
       }
-    } catch (e) {                                // the connection broke partway
+    } catch (e) {                                // the connection broke partway (or "stop talking")
       clearTimeout(timer);
-      if (!text) throw { kind: navigator.onLine === false ? 'offline' : 'network' };
-      return { text: text, stop: stop || 'cut' };
+      if (askStopped) throw { kind: 'stopped' };
+      if (!text && !blocks.some((b) => b && b.type === 'tool_use')) throw { kind: navigator.onLine === false ? 'offline' : 'network' };
+      return { text: text, stop: stop || 'cut', blocks: blocks.filter(Boolean) };
     }
     clearTimeout(timer);
-    if (!text && failed) throw { kind: failed };
-    if (!text && stop !== 'refusal') throw { kind: 'other' };
-    return { text: text, stop: stop };
+    const usedTool = blocks.some((b) => b && b.type === 'tool_use');
+    if (!text && !usedTool && failed) throw { kind: failed };
+    if (!text && !usedTool && stop !== 'refusal') throw { kind: 'other' };
+    return { text: text, stop: stop, blocks: blocks.filter(Boolean) };
   }
   function splitReady(buf) {                     // finished sentences that can be spoken now, and the rest
     const ready = [];
@@ -1028,17 +1268,31 @@
   }
   let lastSpeed = 0;                                      // seconds from the person's last word to my first word
   async function think(text) {
+    if (window.Brain && Brain.claudeBlocked && Brain.claudeBlocked()) { const l = Brain.kid && Brain.kid.privateTalkLine ? Brain.kid.privateTalkLine() : { id: '', text: "I can't do that in here. Right now I'm just your helper!" }; Brain.sayLine(l.id, l.text); return; }   // Wave 1 (C3): nothing goes to Claude in her room
     const key = getKey();
     if (!key) { giggle(); return; }
     const rest = brainRest();
     if (rest) { say(problemLine(rest)); return; }
     if (usedToday() >= dailyLimit()) { say(problemLine('limit')); return; }
-    if (now() - lastTalkAt > 3 * 60 * 1000) convo = [];    // a new visitor after 3 quiet minutes
-    convo.push({ role: 'user', content: text.slice(0, 500) });
-    if (convo.length > 12) convo = convo.slice(-12);
-    while (convo.length && convo[0].role !== 'user') convo.shift();
+    if (now() - lastTalkAt > 3 * 60 * 1000) { convo = []; owedResults = []; }   // a new visitor after 3 quiet minutes
+    convo.push(userTurn(text.slice(0, 500)));
+    trimConvo();
+    const tools = activeTools();
+    const results = [];
+    const onTool = (b) => {                               // Claude asked for a tool (v13: drive): run it now
+      const t = tools.find((x) => x.def.name === b.name);
+      let out;
+      if (!t || !b.input) out = { content: 'That request could not be read, so nothing happened.', is_error: true };
+      else {
+        try { out = t.run(b.input, 'claude'); } catch (e) { out = { content: 'It did not work: ' + e.message, is_error: true }; }
+      }
+      if (!out || typeof out !== 'object') out = { content: String(out || 'done') };
+      const r = { type: 'tool_result', tool_use_id: b.id, content: String(out.content || 'done') };
+      if (out.is_error) r.is_error = true;
+      results.push(r);
+    };
     const t0 = now() - lastWordAt < 5000 ? lastWordAt : now();   // when the person stopped talking
-    thinking = true;
+    thinking = true; kickStatus();
     showCaption('Hmm, let me think...');
     log('thinking...');
     let st = null, buf = '', result = null, kind = '';
@@ -1054,15 +1308,28 @@
       }
       st.add(piece);
     };
-    try {
-      result = await askClaude(key, convo, (piece) => {
-        buf += piece;
-        const s = splitReady(buf);
-        buf = s.rest;
-        s.ready.forEach(speak);
-      });
-    } catch (e) { kind = (e && e.kind) || 'other'; }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        result = await askClaude(key, convo, (piece) => {
+          buf += piece;
+          const s = window.Brain && Brain.talk ? Brain.talk.splitReady(buf, !st) : splitReady(buf);   // v14: first words sooner
+          buf = s.rest;
+          s.ready.forEach(speak);
+        }, { tools: tools, onTool: onTool });
+        break;
+      } catch (e) {
+        kind = (e && e.kind) || 'other';
+        if (kind !== 'tools400' || toolMode <= 0) break;
+        toolMode--;                                     // try a simpler tool format (see toolMode)
+        log('trying again with tool format ' + toolMode);
+        if (toolMode === 0) {                           // no tools at all: start the chat fresh, without tool history
+          convo = [{ role: 'user', content: text.slice(0, 500) }]; owedResults = [];
+        }
+        kind = '';
+      }
+    }
     thinking = false; lastMotionAt = now(); lastTalkAt = now();
+    if (kind === 'stopped') { log('answer stopped'); convo.pop(); return; }
     if (result && result.stop === 'refusal') {           // Claude won't answer this one
       log('brain said no (refusal)');
       convo.pop();
@@ -1074,13 +1341,573 @@
       if (tail && (!st || (result.stop !== 'max_tokens' && result.stop !== 'cut'))) speak(tail);
       log('answer done (' + (result.stop || '?') + ')');
       countAnswer();
-      convo.push({ role: 'assistant', content: cleanForSpeech(result.text, result.stop) || '...' });
+      convo.push({ role: 'assistant', content: assistantContent(result) });
+      owedResults = results;                              // sent with the next question
       if (st) st.end();
+      else if (results.length) { setHappy(true); say(pickLine(['Here I go!', 'Okay!', 'Watch this!']), afterTalk); }
       return;
     }
     log('brain problem: ' + kind);
     convo.pop();                                          // forget the question that got no answer
     say(problemLine(kind), () => { lastGreetAt = now(); });
+  }
+
+  /* ---------- Conversation with tool calls (v13) ---------- */
+  let owedResults = [];                                   // tool results owed to Claude: sent with the next question
+  function userTurn(text) {
+    if (!owedResults.length) return { role: 'user', content: text };
+    return { role: 'user', content: owedResults.concat([{ type: 'text', text: text }]) };
+  }
+  function trimConvo() {
+    if (convo.length > 12) convo = convo.slice(-12);
+    while (convo.length && convo[0].role !== 'user') convo.shift();
+    const first = convo[0];                               // its tool results may answer a call that was trimmed away
+    if (first && Array.isArray(first.content)) {
+      const keep = first.content.filter((b) => b.type !== 'tool_result');
+      first.content = keep.length ? keep : '...';
+    }
+  }
+  function assistantContent(result) {
+    const blocks = (result.blocks || []).filter((b) => b && b.type === 'tool_use');
+    const said = cleanForSpeech(result.text, result.stop);
+    if (!blocks.length) return said || '...';
+    const out = [];
+    if (said) out.push({ type: 'text', text: said });
+    blocks.forEach((b) => out.push({ type: 'tool_use', id: b.id, name: b.name, input: b.input || {} }));
+    return out;
+  }
+
+  /* ---------- Tools Claude may use (v13: drive; other modules can add theirs) ---------- */
+  const extraTools = [], extraPrompts = [];
+  const DRIVE_TOOL = {
+    name: 'drive',
+    description: 'Move your robot car body. Call it only when the person asks you to move: go forward or back, turn, spin, dance, come closer, back up or wiggle. Do not call it for normal talk. Each move is short (at most 3 seconds) and you can chain up to 6 moves. Always also say one short, friendly sentence about what you are doing.',
+    strict: true,
+    eager_input_streaming: true,
+    input_schema: {
+      type: 'object',
+      properties: {
+        moves: {
+          type: 'array',
+          description: 'The moves, in order. At most 6.',
+          items: {
+            type: 'object',
+            properties: {
+              action: { type: 'string', enum: ['forward', 'back', 'turn_left', 'turn_right', 'spin', 'dance', 'stop'], description: 'What to do.' },
+              amount: { type: 'number', description: 'forward or back: seconds, 0.3 to 3. turn_left or turn_right: degrees, 15 to 360. spin, dance and stop: 0.' },
+              speed: { type: 'string', enum: ['slow', 'normal', 'fast'], description: 'Use slow unless the person asks to go faster.' }
+            },
+            required: ['action', 'amount', 'speed'],
+            additionalProperties: false
+          }
+        }
+      },
+      required: ['moves'],
+      additionalProperties: false
+    }
+  };
+  function activeTools() {
+    if (toolMode === 0) return [];                        // the API refused tools earlier on this page load
+    const list = [];
+    if (Car.connected && S.carVoice) list.push({ def: DRIVE_TOOL, run: runDriveTool });
+    return list.concat(extraTools);
+  }
+  function carPromptLine() {
+    if (!Car.isConfigured()) return "You can't move.";
+    if (!Car.connected) return 'You have wheels, but they are not connected right now, so if someone asks you to move, say your wheels are not connected.';
+    if (!S.carVoice) return 'You have wheels, but driving by voice is turned off in your settings, so say that if someone asks you to move.';
+    if (toolMode === 0) return 'You ride on a small robot car with wheels. People can drive you by saying short things like "Bujji, go forward" or "Bujji, dance", or with the Drive button, but you cannot start moves yourself right now.';
+    return 'You ride on a small robot car with wheels. Use the drive tool only when someone asks you to move, turn, spin, dance or come closer, and keep moves short. You stop by yourself if something is right in front of you, and anyone can say "stop".';
+  }
+
+  // Claude's drive tool -> one car command. Every number is checked and capped here (and again on the car).
+  function runDriveTool(input) {
+    const moves = Array.isArray(input && input.moves) ? input.moves.slice(0, 6) : [];
+    if (!moves.length) return { content: 'No moves were given, so nothing happened.', is_error: true };
+    if (!Car.connected) return { content: 'The wheels are not connected, so nothing moved.' };
+    if (moves.some((m) => m && m.action === 'stop')) { Car.stop('claude'); return { content: 'Stopped.' }; }
+    const steps = [];
+    const names = [];
+    for (const m of moves) {
+      if (!m || typeof m !== 'object') continue;
+      const speed = ['slow', 'normal', 'fast'].indexOf(m.speed) >= 0 ? m.speed : 'slow';
+      const amt = Number(m.amount) || 0;
+      if (m.action === 'forward' || m.action === 'back') {
+        const ms = Math.round(Math.min(3, Math.max(0.3, amt || 1.2)) * 1000);
+        steps.push({ dir: m.action === 'forward' ? 'f' : 'b', speed: speedPct(speed), ms: ms });
+        names.push(m.action + ' ' + (ms / 1000).toFixed(1) + ' s');
+      } else if (m.action === 'turn_left' || m.action === 'turn_right') {
+        const deg = Math.min(360, Math.max(15, Math.abs(amt) || 90));
+        turnSteps(m.action === 'turn_left' ? -deg : deg).forEach((x) => steps.push(x));
+        names.push(m.action.replace('_', ' ') + ' ' + Math.round(deg) + ' degrees');
+      } else if (m.action === 'spin') {
+        turnSteps(360).forEach((x) => steps.push(x));
+        names.push('spin');
+      } else if (m.action === 'dance') {
+        DANCE_STEPS.forEach((d) => steps.push({ dir: d[0], speed: speedPct('normal'), ms: d[1] }));
+        names.push('dance');
+      }
+    }
+    if (!steps.length) return { content: 'Those moves could not be done, so nothing moved.', is_error: true };
+    const cmd = steps.length === 1 ? { c: 'move', dir: steps[0].dir, speed: steps[0].speed, ms: steps[0].ms } : { c: 'seq', steps: steps.slice(0, MAX_SEQ_STEPS) };
+    Car.send(cmd, 'claude').then((ack) => { if (ack && ack.ok === false) carRefused(ack.why); }).catch((e) => carRefused(e && e.message));
+    return { content: 'Started: ' + names.join(', ') + '.' };
+  }
+
+  /* ---------- Robot car (v13): phone -> relay ("mailbox" on Cloudflare) -> car ---------- */
+  // The messages are listed in car/PROTOCOL.md. The car key stays on this phone only.
+  const KEY_CAR = 'lathaRobot.carKey';
+  const SPEED_PCT = { slow: 30, normal: 55, fast: 80 };   // percent of the car's own safe range
+  const MAX_MOVE_MS = 3000, MAX_SEQ_STEPS = 8, MAX_SEQ_MS = 6000;
+  const DANCE_STEPS = [['l', 350], ['r', 350], ['l', 350], ['r', 350], ['f', 400], ['b', 400], ['r', 900]];
+  const STOP_WORDS = /\b(?:stop|stopp|halt|freeze|whoa|woah|wait|enough|stay|aapu|aapandi|aagu|aagandi|aapey|niruthu|nirutthu|niruthunga|nirutthunga|nillu|nillunga|podhum|pothum|chaalu)\b|ఆపు|ఆగు|ఆపండి|ఆగండి|స్టాప్|చాలు|நிறுத்து|நில்லு|ஸ்டாப்|போதும்/i;   // Wave 1 (I1): Tamil and Telugu too
+  const speedPct = (name) => Math.min(SPEED_PCT[name] || SPEED_PCT.slow, SPEED_PCT[S.carSpeed] || SPEED_PCT.slow);
+  const clampInt = (v, lo, hi, dflt) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? clamp(n, lo, hi) : dflt; };
+  function turnSteps(deg) {                               // a timed turn (the car has no compass); 50% speed like the car's own setting
+    const per90 = (Car.caps && Number(Car.caps.spin90)) || 500;
+    let ms = Math.round(Math.abs(deg) / 90 * per90);
+    const dir = deg < 0 ? 'l' : 'r', out = [];
+    while (ms > 0 && out.length < 3) { const part = Math.min(ms, MAX_MOVE_MS); if (part >= 100) out.push({ dir: dir, speed: Math.min(50, SPEED_PCT.fast), ms: part }); ms -= part; }
+    return out;
+  }
+
+  let memCarKey = '';
+  const getCarKey = () => { try { return localStorage.getItem(KEY_CAR) || memCarKey; } catch (e) { return memCarKey; } };
+  function setCarKey(v) {
+    memCarKey = v;
+    try { if (v) localStorage.setItem(KEY_CAR, v); else localStorage.removeItem(KEY_CAR); } catch (e) { /* ignore */ }
+  }
+  const canonCarKey = (k) => String(k || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const groupKey = (k) => canonCarKey(k).replace(/(.{4})(?=.)/g, '$1-');
+  function newCarKey() {                                  // 16 letters/digits, no look-alikes (0 O 1 I L U)
+    const A = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
+    const buf = new Uint8Array(48);
+    let out = '';
+    while (out.length < 16) {
+      crypto.getRandomValues(buf);
+      for (let i = 0; i < buf.length && out.length < 16; i++) if (buf[i] < 240) out += A[buf[i] % 30];
+    }
+    return out;
+  }
+  function relayAddress(raw) {                           // what was typed -> the phone's address on the relay
+    let u = String(raw || '').trim();
+    if (!u) return '';
+    if (/^https:\/\//i.test(u)) u = 'wss://' + u.slice(8);
+    else if (/^http:\/\//i.test(u)) u = 'ws://' + u.slice(7);
+    else if (!/^wss?:\/\//i.test(u)) u = 'wss://' + u;
+    try {
+      const url = new URL(u);
+      const path = url.pathname.replace(/\/+$/, '').replace(/\/(car|phone)$/, '');
+      return url.protocol + '//' + url.host + path + '/phone';
+    } catch (e) { return ''; }
+  }
+
+  const Car = (() => {
+    let ws = null, wanted = false, linkState = 'off', why = '', retries = 0, retryTimer = null, tick = null, openedAt = 0;
+    let carHere = false, status = null, caps = null, seq = 0, busyUntil = 0, lastSendAt = 0, latency = null, current = null;
+    const pending = new Map(), statusFns = [], eventFns = [];
+    const configured = () => !!relayAddress(S.carRelay) && canonCarKey(getCarKey()).length >= 16;
+    function emit(evt) {
+      for (const f of eventFns) { try { f(evt); } catch (e) { log('car listener: ' + e.message); } }
+      try { if (window.Brain && typeof window.Brain.onCarEvent === 'function') window.Brain.onCarEvent(evt); } catch (e) { log('Brain.onCarEvent: ' + e.message); }
+    }
+    function setLink(state, reason) {
+      if (linkState === state && why === (reason || '')) return;
+      linkState = state; why = reason || '';
+      log('car link: ' + state + (why ? ' (' + why + ')' : ''));
+      emit({ type: 'link', state: state, why: why });
+    }
+    function dropLink() {                                 // forget the old connection without retrying
+      const old = ws;
+      ws = null; carHere = false; status = null;
+      for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error('link closed')); }
+      pending.clear();
+      if (old) { try { old.close(1000, 'bye'); } catch (e) { /* ignore */ } }
+    }
+    function open() {
+      clearTimeout(retryTimer);
+      if (!wanted || document.hidden) return;
+      if (!configured()) { setLink('off', ''); return; }
+      if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+      const url = relayAddress(S.carRelay);
+      if (/^ws:\/\//.test(url) && location.protocol === 'https:') { setLink('error', 'The relay address must start with wss://'); return; }
+      let sock;
+      try { sock = new WebSocket(url, ['robot1', canonCarKey(getCarKey())]); } catch (e) { setLink('error', 'That relay address does not look right.'); return; }
+      ws = sock;
+      setLink('connecting');
+      // perf-lab P07: the wait between tries only starts small again after a link that really stayed up (10 s).
+      // A relay that lets the phone in and drops it at once no longer gets a new try every second.
+      sock.onopen = () => { if (ws !== sock) return; openedAt = now(); setLink('relay'); send0({ c: 'ping', ts: Date.now() }); };
+      sock.onmessage = (e) => { if (ws === sock) onMessage(e.data); };
+      sock.onclose = (e) => {
+        if (ws !== sock) return;
+        const wasBusy = busy();
+        dropLink();
+        if (wasBusy) { busyUntil = 0; const cur = current; current = null; emit({ type: 'done', id: cur && cur.id, why: 'link' }); }
+        if (e.code === 4401) { setLink('badkey', 'The car key does not match the relay.'); return; }
+        if (e.code === 4403) { setLink('error', 'The relay does not allow this page.'); return; }
+        if (openedAt && now() - openedAt >= 10000) retries = 0;     // perf-lab P07: a good link: start small again
+        openedAt = 0;
+        const wait = e.code === 4503 ? 30000 : Math.round(Math.min(15000, 1000 * Math.pow(2, retries++)) * (0.85 + Math.random() * 0.3));   // + a little jitter
+        setLink('retry', e.code === 4503 ? 'The relay has no car key yet.' : '');
+        retryTimer = setTimeout(open, wait);
+      };
+      sock.onerror = () => { /* the close event follows */ };
+    }
+    function send0(obj) {
+      if (!ws || ws.readyState !== 1) return false;
+      try { ws.send(JSON.stringify(obj)); lastSendAt = now(); return true; } catch (e) { return false; }
+    }
+    function onMessage(data) {
+      let m;
+      try { m = JSON.parse(data); } catch (e) { return; }
+      if (!m || typeof m.t !== 'string') return;
+      if (m.t === 'peer') {
+        const was = carHere;
+        carHere = !!m.car;
+        if (!carHere) { status = null; if (current) { const cur = current; current = null; busyUntil = 0; emit({ type: 'done', id: cur.id, why: 'link' }); } }
+        if (was !== carHere) emit({ type: 'peer', car: carHere, phones: m.phones });
+      } else if (m.t === 'hello') {
+        caps = m.caps || null;
+        emit({ type: 'hello', fw: m.fw, caps: caps });
+      } else if (m.t === 'status') {
+        status = m; carHere = true;
+        emit({ type: 'status', status: m });
+        for (const f of statusFns) { try { f(m); } catch (e) { log('car status listener: ' + e.message); } }
+      } else if (m.t === 'ack') {
+        const p = pending.get(m.id);
+        if (p) { pending.delete(m.id); clearTimeout(p.timer); p.resolve(m); }
+        if (m.ok === false && current && current.id === m.id) { current = null; busyUntil = 0; }
+        emit({ type: 'ack', id: m.id, ok: m.ok, why: m.why });
+      } else if (m.t === 'done') {
+        if (current && current.id === m.id) { current = null; busyUntil = now() + 400; }
+        emit({ type: 'done', id: m.id, why: m.why });
+        carDone(m);
+      } else if (m.t === 'pong') {
+        if (typeof m.ts === 'number') latency = Math.max(0, Date.now() - m.ts);
+        emit({ type: 'pong', ms: latency });
+      } else if (m.t === 'dist') {
+        emit({ type: 'dist', cm: m.cm });
+      } else if (m.t === 'error') {
+        log('relay: ' + m.why);
+      }
+    }
+    function busy() {
+      if (now() < busyUntil) return true;
+      return !!(status && (status.moving || (status.mode && status.mode !== 'idle')));
+    }
+    function planMs(c) {
+      if (c.c === 'move') return c.ms;
+      if (c.c === 'turn') return Math.abs(c.deg) / 90 * ((caps && caps.spin90) || 500);
+      if (c.c === 'seq') return c.steps.reduce((a, x) => a + x.ms, 0);
+      if (c.c === 'mode') return 60000;
+      return 0;
+    }
+    // Phone-side checks (the car checks again): directions, at most 3 s a move, 8 steps / 6 s a dance,
+    // speed never above the Top speed setting.
+    function clean(cmd) {
+      const c = { c: cmd.c };
+      const pct = (v) => clampInt(v, 0, SPEED_PCT[S.carSpeed] || SPEED_PCT.slow, SPEED_PCT.slow);
+      const okDir = (d) => d === 'f' || d === 'b' || d === 'l' || d === 'r';
+      switch (cmd.c) {
+        case 'move':
+          if (!okDir(cmd.dir)) return null;
+          c.dir = cmd.dir; c.speed = Math.min(pct(cmd.speed), SPEED_PCT[S.carSpeed] || SPEED_PCT.slow); c.ms = clampInt(cmd.ms, 100, MAX_MOVE_MS, 800);
+          return c;
+        case 'turn': {
+          const d = Math.round(Number(cmd.deg));
+          if (!d || Math.abs(d) > 720) return null;
+          c.deg = d;
+          return c;
+        }
+        case 'seq': {
+          if (!Array.isArray(cmd.steps)) return null;
+          let total = 0;
+          c.steps = [];
+          for (const st of cmd.steps.slice(0, MAX_SEQ_STEPS)) {
+            if (!st || !okDir(st.dir)) return null;
+            let ms = clampInt(st.ms, 100, MAX_MOVE_MS, 500);
+            if (total + ms > MAX_SEQ_MS) ms = MAX_SEQ_MS - total;
+            if (ms < 100) break;
+            c.steps.push({ dir: st.dir, speed: pct(st.speed), ms: ms });
+            total += ms;
+          }
+          return c.steps.length ? c : null;
+        }
+        case 'head': c.angle = clampInt(cmd.angle, 10, 170, 90); return c;
+        case 'mode': if (!/^(line|avoid|follow)$/.test(cmd.m)) return null; c.m = cmd.m; return c;
+        case 'light':
+          c.rgb = [0, 1, 2].map((i) => clampInt(cmd.rgb && cmd.rgb[i], 0, 255, 0));
+          c.ms = clampInt(cmd.ms, 100, 5000, 1000);
+          return c;
+        case 'dist': case 'ping': case 'hb':
+          if (typeof cmd.ts === 'number') c.ts = cmd.ts;
+          return c;
+        default: return null;
+      }
+    }
+    // send(cmd, source) -> Promise that gets the car's answer { t:'ack', id, ok, why }.
+    function send(cmd, source) {
+      return new Promise((resolve, reject) => {
+        if (!cmd || typeof cmd.c !== 'string') { reject(new Error('bad command')); return; }
+        if (cmd.c === 'stop') { stop(source || 'app'); resolve({ t: 'ack', ok: true }); return; }
+        const c = clean(cmd);
+        if (!c) { reject(new Error('not allowed')); return; }
+        if (!ws || ws.readyState !== 1 || !carHere) {
+          emit({ type: 'send', cmd: c, source: source || 'app', ok: false, why: 'car offline' });
+          reject(new Error('car offline'));
+          return;
+        }
+        c.id = 'p' + (++seq);
+        const timer = setTimeout(() => { if (pending.delete(c.id)) reject(new Error('no answer')); }, 2500);
+        pending.set(c.id, { resolve: resolve, reject: reject, timer: timer });
+        if (c.c === 'move' || c.c === 'turn' || c.c === 'seq' || c.c === 'mode') {
+          current = { id: c.id, cmd: c, source: source || 'app' };
+          busyUntil = now() + planMs(c) + 1500;
+          send0({ c: 'hb' });
+        }
+        send0(c);
+        emit({ type: 'send', cmd: c, source: source || 'app', id: c.id });
+      });
+    }
+    // stop(reason): at once, here on the phone. Never waits for anything.
+    function stop(reason) {
+      const wasBusy = busy();
+      const cur = current;
+      current = null; busyUntil = 0;
+      send0({ c: 'stop', id: 's' + (++seq) });
+      padRelease(true);
+      emit({ type: 'stop', reason: reason || 'app', wasBusy: wasBusy, id: cur ? cur.id : null, cmd: cur ? cur.cmd : null, source: cur ? cur.source : null });
+      return wasBusy;
+    }
+    function onTick() {                                   // heartbeat: often while moving, now and then otherwise
+      if (!ws || ws.readyState !== 1) return;
+      if (busy()) { send0({ c: 'hb' }); return; }
+      if (now() - lastSendAt > 5000) send0({ c: 'ping', ts: Date.now() });
+    }
+    function dir() {
+      if (status && status.moving) return status.moving;
+      if (!current) return null;
+      const c = current.cmd;
+      if (c.c === 'move') return c.dir;
+      if (c.c === 'turn') return c.deg < 0 ? 'l' : 'r';
+      return null;
+    }
+    // caption(text, lang): a short caption for the private captions viewer (relay /viewer). Never goes to the car.
+    function caption(text, lang) {
+      const t = String(text || '').slice(0, 400);
+      if (!t) return false;
+      return send0({ c: 'caption', text: t, lang: String(lang || '').slice(0, 12), ts: Date.now() });
+    }
+    return {
+      send: send,
+      stop: stop,
+      caption: caption,
+      get linked() { return !!(ws && ws.readyState === 1); },
+      get connected() { return !!(ws && ws.readyState === 1 && carHere); },
+      get status() { return status; },
+      get caps() { return caps; },
+      get latencyMs() { return latency; },
+      get link() { return linkState; },
+      get why() { return why; },
+      onStatus(fn) { if (typeof fn === 'function') statusFns.push(fn); },
+      onEvent(fn) { if (typeof fn === 'function') eventFns.push(fn); },
+      isBusy: busy,
+      isConfigured: configured,
+      isMoving: () => !!dir(),
+      dir: dir,
+      start() { wanted = true; if (!tick) tick = setInterval(onTick, 250); open(); },
+      restart() { clearTimeout(retryTimer); dropLink(); retries = 0; setLink('off', ''); if (wanted) open(); },
+      pause() { clearTimeout(retryTimer); dropLink(); setLink('off', ''); },
+      resume() { if (wanted) open(); }
+    };
+  })();
+
+  function carRefused(why) {
+    log('car said no: ' + why);
+    if (why === 'obstacle') say("There's something right in front of me, so I can't go forward.");
+    else if (why === 'car offline' || why === 'link closed') say("My wheels aren't connected right now.");
+  }
+  function carDone(m) {
+    if (m.why === 'obstacle') { setHappy(false); say('Whoa! Something is in front of me, so I stopped.'); }
+  }
+
+  /* ---------- Heard words: stop first, then other modules, then quick drive commands, then Claude ---------- */
+  function brainHeard(text, interim) {
+    try {
+      if (window.Brain && typeof window.Brain.handleHeard === 'function') return !!window.Brain.handleHeard(text, { interim: !!interim });
+    } catch (e) { log('Brain.handleHeard: ' + e.message); }
+    return false;
+  }
+  // "Stop" while the car is moving: stop at once (also on words still being heard).
+  function carStopCheck(text) {
+    if (!Car.isConfigured() || !Car.isBusy() || !STOP_WORDS.test(text)) return false;
+    return Car.stop('voice');
+  }
+  function routeHeard(q, source) {
+    q = String(q || '').trim();
+    if (!q) return;
+    const softWait = !!(window.Brain && Brain.softWait && !Car.isBusy() && Brain.softWait(q));   // Wave 1 (I7): "wait" while she answers = "later"
+    if (Car.isConfigured() && STOP_WORDS.test(q) && !softWait) {
+      const busyNow = Car.isBusy();
+      const onlyStop = /^\W*(?:(?:hey |ok |okay )?(?:robo(?:t)?|bujji|buji)\W+)?(?:please\W+)?(?:stop|halt|freeze|whoa|woah|wait|enough)(?:\W+(?:it|now|please|robot|robo|bujji|buji))*\W*$/i.test(q) || !!(window.Brain && Brain.isOnlyStop && Brain.isOnlyStop(q));   // v14: Bujji too; Wave 1: Tamil and Telugu
+      if (window.Brain && onlyStop && Brain.busy && Brain.busy()) { Car.stop('voice'); Brain.stopAll('stop word'); setHappy(false); say('Stopped!'); return; }   // v14
+      if (busyNow || onlyStop) { Car.stop('voice'); setHappy(false); if (window.Brain) Brain.emit('stop-all', { reason: 'stop word' }); say(busyNow ? 'Stopped!' : "Okay, I'm stopped."); return; }
+    }
+    if (brainHeard(q, false)) { scheduleLoop(700); return; }   // a module took the words: ears back on afterwards
+    if (S.carVoice && Car.isConfigured()) {
+      const d = parseDrive(q);
+      if (d) { doDrive(d, source === 'typed' ? 'typed' : 'voice'); return; }
+    }
+    think(q);
+  }
+
+  // Short, clear drive commands are done right here (no need to ask Claude: quicker, and free).
+  const NUMBER_WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, half: 0.5 };
+  function parseDrive(raw) {
+    let q = ' ' + String(raw).toLowerCase().replace(/[^a-z0-9. ]+/g, ' ') + ' ';
+    q = q.replace(/ (please|can you|could you|will you|would you|now|okay|ok|hey|go ahead and|just|robot|robo|bujji|buji) /g, ' ')
+         .replace(/ (please|can you|could you|will you|would you|now|okay|ok|hey|go ahead and|just|robot|robo|bujji|buji) /g, ' ')
+         .replace(/\s+/g, ' ').replace(/\.+$/, '').trim();
+    if (!q || q.split(' ').length > 9) return null;
+    let secs = null;
+    const sm = q.match(/\bfor (\d+(?:\.\d+)?|a|an|one|two|three|half a) (?:second|seconds|sec|secs)\b/);
+    if (sm) { const v = sm[1] === 'half a' ? 0.5 : (NUMBER_WORDS[sm[1]] || parseFloat(sm[1])); secs = v; q = q.replace(sm[0], '').replace(/\s+/g, ' ').trim(); }
+    const little = /\b(a little( bit)?|a bit|slightly|a tiny bit)\b/.test(q);
+    q = q.replace(/\b(a little( bit)?|a bit|slightly|a tiny bit)\b/g, '').replace(/\s+/g, ' ').trim();
+    const ms = (dflt) => Math.round(Math.min(3, Math.max(0.3, secs != null ? secs : little ? 0.6 : dflt)) * 1000);
+    let m;
+    if (/^(?:go |move |drive |roll )?(?:forward|forwards|ahead|straight)(?: ahead)?$/.test(q)) return { kind: 'move', dir: 'f', ms: ms(1.2), line: 'Going forward!' };
+    if (/^(?:come here|come to me|come closer|come over here)$/.test(q)) return { kind: 'move', dir: 'f', ms: ms(1.2), line: 'Coming!' };
+    if (/^(?:go |move |drive |roll )?(?:back|backward|backwards|in reverse|reverse)$|^back (?:up|off|away)$|^backup$/.test(q)) return { kind: 'move', dir: 'b', ms: ms(1.2), line: 'Backing up!' };
+    if ((m = q.match(/^(?:turn|go|spin|rotate) (left|right)$|^(left|right)$/))) {
+      const side = m[1] || m[2];
+      return { kind: 'turn', deg: side === 'left' ? -90 : 90, line: side === 'left' ? 'Turning left!' : 'Turning right!' };
+    }
+    if (/^turn around$/.test(q)) return { kind: 'turn', deg: 180, line: 'Turning around!' };
+    if (/^(?:spin|spin around|do a spin|spin in a circle|turn in a circle|do a circle)$/.test(q)) return { kind: 'turn', deg: 360, line: 'Wheee!' };
+    if (/^(?:dance|do a dance|do a little dance|dance for me|show me a dance|let s dance|lets dance|show me your moves)$/.test(q)) return { kind: 'dance', line: 'Dance time!' };
+    return null;
+  }
+  function doDrive(d, source) {
+    lastMotionAt = now();
+    if (!Car.connected) { setHappy(false); say("My wheels aren't connected right now."); return; }
+    let cmd;
+    if (d.kind === 'move') cmd = { c: 'move', dir: d.dir, speed: speedPct(S.carSpeed), ms: d.ms };
+    else if (d.kind === 'turn') cmd = { c: 'seq', steps: turnSteps(d.deg) };
+    else cmd = { c: 'seq', steps: DANCE_STEPS.map((x) => ({ dir: x[0], speed: speedPct('normal'), ms: x[1] })) };
+    Car.send(cmd, source).then((ack) => { if (ack && ack.ok === false) carRefused(ack.why); }).catch((e) => carRefused(e && e.message));
+    setHappy(true);
+    say(d.line, () => { setHappy(false); convoUntil = now() + CHAT_MS; });
+  }
+
+  /* ---------- Drive pad (on-screen backup): hold an arrow to drive, let go to stop ---------- */
+  const pad = $('pad'), padInfo = $('padInfo');
+  let padDir = null, padTimer = null;
+  function padSend() {
+    if (!padDir) return;
+    Car.send({ c: 'move', dir: padDir, speed: speedPct(S.carSpeed), ms: MAX_MOVE_MS }, 'pad').catch(() => {});
+  }
+  function padRelease(fromStop) {
+    const had = !!padDir;
+    clearInterval(padTimer); padTimer = null; padDir = null;
+    pad.querySelectorAll('.held').forEach((b) => b.classList.remove('held'));
+    if (had && !fromStop) Car.stop('pad');
+  }
+  function padPress(dir, btn) {
+    padRelease(true);
+    if (!Car.connected) { padInfo.textContent = carStatusLine(); return; }
+    padDir = dir;
+    btn.classList.add('held');
+    padSend();
+    padTimer = setInterval(padSend, 2500);             // keeps going while held (each move is at most 3 s)
+  }
+  pad.querySelectorAll('.pbtn[data-dir]').forEach((btn) => {
+    btn.addEventListener('pointerdown', (e) => { e.preventDefault(); try { btn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ } padPress(btn.dataset.dir, btn); });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((ev) => btn.addEventListener(ev, () => { if (padDir) padRelease(false); }));
+  });
+  $('padStop').addEventListener('pointerdown', (e) => { e.preventDefault(); padRelease(true); Car.stop('pad'); });
+  $('padSpin').addEventListener('click', () => { Car.send({ c: 'seq', steps: turnSteps(360) }, 'pad').catch(() => { padInfo.textContent = carStatusLine(); }); });
+  $('padDance').addEventListener('click', () => { Car.send({ c: 'seq', steps: DANCE_STEPS.map((x) => ({ dir: x[0], speed: speedPct('normal'), ms: x[1] })) }, 'pad').catch(() => { padInfo.textContent = carStatusLine(); }); });
+  $('padClose').addEventListener('click', closePad);
+  $('padSpeed').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sp]');
+    if (!b) return;
+    S.carSpeed = b.dataset.sp; save(); showPadSpeed();
+  });
+  function showPadSpeed() { $('padSpeed').querySelectorAll('[data-sp]').forEach((b) => b.classList.toggle('on', b.dataset.sp === S.carSpeed)); }
+  function openPad() {
+    if (listening) quietStop();
+    pad.classList.add('show');
+    showPadSpeed();
+    padInfo.textContent = carStatusLine();
+  }
+  function closePad() {
+    padRelease(true);
+    if (Car.isBusy()) Car.stop('pad closed');
+    pad.classList.remove('show');
+    lastMotionAt = now(); lastGreetAt = now();
+    scheduleLoop(700);
+  }
+  $('bDrive').addEventListener('click', openPad);
+
+  /* ---------- Car status words (status pill, drive pad, settings) ---------- */
+  function carStatusLine() {
+    if (!Car.isConfigured()) return 'The car is not set up yet. Add the relay address and the car key in settings.';
+    const st = Car.status;
+    if (Car.connected) {
+      if (st && st.uno === false) return "The car is online, but its main board is not answering. Is the small switch on the car's board set to \"cam\"?";
+      let line = st && st.moving ? 'The car is moving.' : 'The car is connected and ready.';
+      if (st && typeof st.dist === 'number' && st.dist > 0) line += ' ' + st.dist + ' cm free ahead.';
+      return line;
+    }
+    if (Car.link === 'badkey') return 'The relay says the car key is wrong. The same key must be on this phone, the car and the relay.';
+    if (Car.link === 'error') return Car.why || 'The car link has a problem.';
+    if (Car.link === 'relay') return 'The relay is on, but the car is not connected. Is the car switched on?';
+    if (Car.link === 'connecting') return 'Connecting to the car...';
+    if (Car.link === 'retry') return Car.why || 'The car link dropped. Trying again...';
+    return 'The car is not connected.';
+  }
+  function carChip() {
+    if (!Car.isConfigured()) return null;
+    const st = Car.status;
+    if (Car.connected) {
+      if (Car.isMoving()) return ['move', 'Car moving'];
+      if (st && st.uno === false) return ['warn', 'Car: check switch'];
+      return ['ok', 'Car ready'];
+    }
+    if (Car.link === 'badkey') return ['bad', 'Car key?'];
+    if (Car.link === 'connecting' || Car.link === 'retry') return ['', 'Car...'];
+    return ['', 'Car offline'];
+  }
+  let lastChip = '';
+  function updateCarChip() {
+    const c = carChip();
+    const key = c ? c.join('|') : '';
+    document.body.classList.toggle('car-on', !!c && mode !== 'start');
+    if (key === lastChip) return;
+    lastChip = key;
+    const el = $('carChip');
+    el.className = c ? 'show ' + c[0] : '';
+    el.textContent = c ? c[1] : '';
+    document.querySelectorAll('.howCar').forEach((li) => { li.hidden = !c; });
+    if (pad.classList.contains('show') && !padDir) padInfo.textContent = carStatusLine();
+  }
+  function carInfoLine() {
+    if (!Car.connected) return 'Battery: the car does not report it. Its light blinks red when the battery is low.';
+    const st = Car.status || {};
+    const bits = [];
+    if (st.fw) bits.push('Car program ' + st.fw);
+    if (typeof st.rssi === 'number') bits.push('Wi-Fi signal ' + (st.rssi > -60 ? 'good' : st.rssi > -72 ? 'OK' : 'weak') + ' (' + st.rssi + ')');
+    if (typeof Car.latencyMs === 'number') bits.push('answer time ' + Car.latencyMs + ' ms');
+    if (typeof st.dist === 'number' && st.dist > 0) bits.push(st.dist + ' cm free ahead');
+    if (st.lifted === true) bits.push('the floor sensors see nothing (lifted, or a very dark floor)');
+    bits.push('battery: not reported (the car light blinks red when low)');
+    return bits.join(' · ');
+  }
+  function showCarStatus() {
+    $('carStatusText').textContent = carStatusLine();
+    $('carInfo').textContent = carInfoLine();
   }
 
   /* ---------- Camera: notices movement, never records ---------- */
@@ -1117,7 +1944,7 @@
     try {
       return await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15 } }
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15 } }   // v14: 640x480 for faces
       });
     } catch (e) {
       if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) throw e;
@@ -1125,13 +1952,20 @@
     }
   }
 
+  // perf-lab P11: if reading the camera gets slow (a busy graphics chip, a warm phone), I read it less often:
+  // every 2nd or 3rd tick instead of every tick, so the eyes keep moving. When it is fast again, every tick again.
+  let senseCost = 0, senseSkip = 0;
   function sense() {
     if (!camReady || document.hidden || video.readyState < 2) return;
+    if (senseSkip > 0) { senseSkip--; return; }
     let px;
+    const t0 = now();
     try {
       ctx.drawImage(video, 0, 0, W, H);
       px = ctx.getImageData(0, 0, W, H).data;
     } catch (e) { return; }
+    senseCost = senseCost * 0.7 + (now() - t0) * 0.3;
+    if (senseCost > 25) senseSkip = senseCost > 60 ? 2 : 1;
     const gray = new Uint8Array(W * H);
     for (let i = 0, p = 0; i < gray.length; i++, p += 4) {
       gray[i] = (px[p] * 77 + px[p + 1] * 150 + px[p + 2] * 29) >> 8;
@@ -1169,18 +2003,23 @@
     if (askOpen) return ['listen', 'Tap the keyboard microphone and talk, then tap Send'];
     if (speaking) return ['talk', 'Talking. Tap me to stop'];
     if (thinking) return ['think', 'Thinking...'];
+    if (window.Brain && Brain.state.has('translating')) return ['listen', 'Translating Tamil'];   // v14 (the red button turns it off)
     if (listening) {
       const forMe = !autoListen || inWindow() || (!!heard && WAKE.test(heard));
-      if (!forMe) return ['wait', 'Say "Robot" and your question, or tap me'];
+      if (!forMe) return ['wait', 'Say "Bujji" and your question, or tap me'];
+      if (gotIt) return ['think', 'Got it...'];                  // perf-lab P04
       return earsReady ? ['listen', 'Listening. Talk now'] : ['ready', 'Getting ready to listen...'];
     }
+    if (window.Brain && Brain.state.has('music')) return null;   // v14: the song window needs the room (the Music badge shows it)
+    if (window.Brain && (Brain.state.has('game') || Brain.state.has('refGame'))) return ['wait', 'Game: ' + ((Brain.state.info('game') || Brain.state.info('refGame') || {}).name || '') + '. Say "Bujji, stop the game" to end'];
     if (mode === 'sleepy') return ['sleep', 'Sleeping. Wave or tap me to wake me up'];
     if (!canTalk()) return ['wait', 'Tap me. To talk with me, add my key in settings'];
-    if (alwaysOn()) return ['wait', 'Say "Robot" and your question, or tap me'];
+    if (alwaysOn()) return ['wait', 'Say "Bujji" and your question, or tap me'];
     if (useKeyboard()) return ['wait', 'Tap my face to ask me something'];
     return ['wait', 'Tap my face, then talk'];
   }
   function updateStatus() {
+    updateCarChip();
     const s = currentStatus();
     document.body.classList.toggle('status-on', !!s && S.showStatus !== false);
     face.classList.toggle('listening', !!s && s[0] === 'listen' && !askOpen);
@@ -1199,7 +2038,11 @@
     const t = now();
     if (mode === 'start') { targetX = 0; targetY = 0.2; }
     else if (mode === 'sleepy') { targetX = 0; targetY = 0.35; }
-    else if (thinking) { targetX = -0.45 + Math.sin(t / 500) * 0.2; targetY = -0.55; nextWander = t + 1500; }
+    else if (thinking || gotIt) { targetX = -0.45 + Math.sin(t / 500) * 0.2; targetY = -0.55; nextWander = t + 1500; }
+    else if (Car.isMoving()) {                             // v13: look where the car is going
+      const d = Car.dir();
+      targetX = d === 'l' ? -0.9 : d === 'r' ? 0.9 : 0; targetY = d === 'b' ? 0.45 : -0.1; nextWander = t + 900;
+    }
     else if (t > nextWander && t - lastMotionAt > 1500) {
       if (Math.random() < 0.3) { targetX = 0; targetY = 0; }
       else { targetX = rand(-0.8, 0.8); targetY = rand(-0.5, 0.5); }
@@ -1225,17 +2068,27 @@
 
     const ox = lookX * 36, oy = lookY * 22;
     const sL = (1 - lookX * 0.07) * pop, sR = (1 + lookX * 0.07) * pop;
-    eyeL.setAttribute('transform', 'translate(' + (EYE_L.x + ox).toFixed(1) + ' ' + (EYE_L.y + oy).toFixed(1) + ') scale(' + sL.toFixed(3) + ' ' + (sL * open).toFixed(3) + ')');
-    eyeR.setAttribute('transform', 'translate(' + (EYE_R.x + ox).toFixed(1) + ' ' + (EYE_R.y + oy).toFixed(1) + ') scale(' + sR.toFixed(3) + ' ' + (sR * open).toFixed(3) + ')');
+    const BE = window.Brain && Brain.eyes;                 // v14: the brain's eyes engine
+    if (BE) {
+      const ears = listening && (!autoListen || inWindow() || !!heard);
+      BE.state(speaking ? 'speaking' : (thinking || gotIt) ? 'thinking' : (ears || askOpen) ? 'listening' : Car.isMoving() ? 'driving' : Brain.state.has('translating') ? 'translating' : Brain.state.has('music') ? 'music' : 'waiting');
+    }
+    // perf-lab P03: while a big screen (map, list, recipe) or a full-screen video covers my face, the small corner
+    // eyes show instead and the big face rests (no drawing). It moves again in the very next frame after the cover goes.
+    const covered = !!(window.Brain && ((Brain.screen && Brain.screen.current()) || (Brain.music && Brain.music.videoFull && Brain.music.videoFull())));
+    if (!covered && !(BE && BE.render(t, { lookX: lookX, lookY: lookY, open: open, pop: pop, mode: mode, idleMs: t - lastMotionAt }))) {
+      eyeL.setAttribute('transform', 'translate(' + (EYE_L.x + ox).toFixed(1) + ' ' + (EYE_L.y + oy).toFixed(1) + ') scale(' + sL.toFixed(3) + ' ' + (sL * open).toFixed(3) + ')');
+      eyeR.setAttribute('transform', 'translate(' + (EYE_R.x + ox).toFixed(1) + ' ' + (EYE_R.y + oy).toFixed(1) + ') scale(' + sR.toFixed(3) + ' ' + (sR * open).toFixed(3) + ')');
+    }
 
-    if (speaking) {
+    if (speaking && !covered) {
       const m = 0.25 + Math.abs(Math.sin(t / 95)) * 0.55 + Math.abs(Math.sin(t / 37)) * 0.2;
       talk.setAttribute('ry', (4 + m * 14).toFixed(1));
     }
-    if (mode === 'sleepy') zzz.setAttribute('transform', 'translate(0 ' + (-((t / 70) % 24)).toFixed(1) + ')');
+    if (mode === 'sleepy' && !covered) zzz.setAttribute('transform', 'translate(0 ' + (-((t / 70) % 24)).toFixed(1) + ')');
 
     const busyEars = listening && (!autoListen || inWindow() || !!heard);   // waiting for "Robot" doesn't keep me awake
-    if (mode === 'awake' && !speaking && !busyEars && !thinking && !askOpen && !settingsOpen && t - lastMotionAt > SLEEP_AFTER_MS) setMode('sleepy');
+    if (mode === 'awake' && !speaking && !busyEars && !thinking && !askOpen && !settingsOpen && !(window.Brain && Brain.busy()) && t - lastMotionAt > SLEEP_AFTER_MS) setMode('sleepy');
 
     requestAnimationFrame(frame);
   }
@@ -1262,6 +2115,8 @@
     if (!tapReady || mode === 'start' || settingsOpen) { tapReady = false; return; }
     tapReady = false;
     log('tap' + (listening ? ' (was listening)' : '') + (speaking ? ' (was talking)' : '') + (thinking ? ' (was thinking)' : ''));
+    if (Car.isBusy()) { Car.stop('tap'); if (window.Brain) Brain.emit('stop-all', { reason: 'tap' }); if (listening) quietStop(); setHappy(false); say('Stopped!'); return; }   // v13: a tap stops the wheels
+    if (window.Brain && Brain.busy() && !listening) { Brain.stopAll('tap'); setHappy(false); say('Okay, stopped!'); return; }   // v14: music, games, following, translator
     if (mode === 'sleepy') wakeUp();
     if (askOpen) { closeAskBar(); hideCaptionSoon(); return; }   // tap the face again = never mind
     if (listening) {                              // already listening: keep listening, and take any words (no "Robot" needed)
@@ -1295,14 +2150,29 @@
     } catch (e) { wakeLock = null; }
   }
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden || mode === 'start') return;
+    if (document.hidden) { if (Car.isBusy()) Car.stop('page hidden'); Car.pause(); return; }   // v13: never drive while the page is away
+    if (mode !== 'start') Car.resume();
+    if (mode === 'start') return;
     keepScreenOn();
     const live = stream && stream.getVideoTracks().some((t) => t.readyState === 'live');
     if (!live) startCamera();
   });
 
+  /* ---------- perf-lab P09: get my first answer ready (nothing is said or sent) ---------- */
+  // The first question used to be slower than the rest: the date words for Claude's instructions and every command's
+  // pattern were made at that moment. I make them once, at a quiet moment right after waking up.
+  function prewarmTalk(tries) {
+    tries = tries || 0;
+    if ((speaking || thinking || (listening && heard)) && tries < 15) { setTimeout(() => prewarmTalk(tries + 1), 1000); return; }
+    try { systemPrompt(); } catch (e) { /* ignore */ }
+    try { if (window.Brain && Brain.whichIntent) Brain.whichIntent('what time is it'); } catch (e) { /* ignore */ }
+    try { JSON.stringify(toolDefs(activeTools())); } catch (e) { /* ignore */ }
+    try { cleanForSpeech('Ready.'); parseDrive('go forward'); } catch (e) { /* ignore */ }
+  }
+
   /* ---------- Start button ---------- */
-  $('bStart').addEventListener('click', () => { unlockBeep();
+  $('bStart').addEventListener('click', () => { unlockBeep(); setTimeout(prewarmTalk, 2500);
+    if (window.Brain) Brain.unlock();                   // v14: sound, songs, clips and the motion sensor need this tap
     $('start').style.display = 'none';
     wakeUp();
     setHappy(true);
@@ -1310,6 +2180,7 @@
     say('Hello! I am awake!', () => { setHappy(false); lastGreetAt = now(); });   // first speech must come from a tap on iPhones
     startCamera();
     keepScreenOn();
+    Car.start();                                       // v13: connect to the car (if it is set up)
   });
 
   /* ---------- Settings screen ---------- */
@@ -1317,7 +2188,7 @@
     greet: $('fGreet'), tap: $('fTap'), voice: $('fVoice'), pitch: $('fPitch'),
     rate: $('fRate'), sens: $('fSens'), rest: $('fRest'), preview: $('fPreview'),
     daily: $('fDaily'), people: $('fPeople'), listen: $('fListen'), hands: $('fHands'), beep: $('fBeep'), debug: $('fDebug'),
-    pause: $('fPause'), status: $('fStatus')
+    pause: $('fPause'), status: $('fStatus'), carSpeed: $('fCarSpeed'), carVoice: $('fCarVoice')
   };
   function fillVoices() {
     const sel = F.voice, want = S.voice;
@@ -1348,7 +2219,9 @@
     F.rest.value = S.rest; F.preview.checked = !!S.preview;
     F.daily.value = S.daily; F.people.value = S.people || ''; F.listen.value = useKeyboard() ? 'keyboard' : (S.listen === 'always' ? 'always' : 'ears'); F.hands.checked = !!S.handsFree; F.beep.checked = S.beep !== false; F.debug.checked = !!S.debug;
     F.pause.value = ['quick', 'normal', 'slow'].indexOf(S.pause) >= 0 ? S.pause : 'normal'; F.status.checked = S.showStatus !== false;
-    fillVoices(); showNumbers(); showTalkStatus();
+    F.carSpeed.value = ['slow', 'normal', 'fast'].indexOf(S.carSpeed) >= 0 ? S.carSpeed : 'slow'; F.carVoice.checked = S.carVoice !== false;
+    $('fRelay').value = S.carRelay || ''; $('fCarKey').value = '';
+    fillVoices(); showNumbers(); showTalkStatus(); showCarStatus();
     $('meterText').textContent = camReady
       ? 'Green bar = movement right now. I say hello when it passes the white line.'
       : "The camera isn't on, so I can't sense movement yet.";
@@ -1368,6 +2241,8 @@
     S.debug = F.debug.checked;
     S.pause = ['quick', 'normal', 'slow'].indexOf(F.pause.value) >= 0 ? F.pause.value : 'normal';
     S.showStatus = F.status.checked;
+    S.carSpeed = ['slow', 'normal', 'fast'].indexOf(F.carSpeed.value) >= 0 ? F.carSpeed.value : 'slow';
+    S.carVoice = F.carVoice.checked;
     if (S.listen === 'ears') autoBlocked = false;      // let me try hands-free again
     applyPreview(); applyDebug(); showNumbers(); save();
   }
@@ -1395,7 +2270,7 @@
   });
   $('bRemoveKey').addEventListener('click', () => {
     if (!getKey()) { showTalkStatus(); return; }
-    if (!window.confirm('Remove the thinking key from this phone?')) return;
+    if (!tapTwice($('bRemoveKey'), 'Tap again to remove the key')) return;
     setKey(''); unstore(KEY_REST); showTalkStatus();
   });
   $('bTestBrain').addEventListener('click', async () => {
@@ -1423,17 +2298,93 @@
     }
   });
 
+  // v13: the car link buttons. The car key is never shown unless "Show car key" is tapped.
+  let keyHideTimer = null;
+  function showKeyBox(text) {
+    $('carKeyText').textContent = text;
+    $('carKeyBox').hidden = false;
+    clearTimeout(keyHideTimer);
+    keyHideTimer = setTimeout(hideKeyBox, 90000);
+  }
+  function hideKeyBox() { clearTimeout(keyHideTimer); $('carKeyText').textContent = ''; $('carKeyBox').hidden = true; }
+  function saveCarLinkFromForm() {                      // returns an error line, or ''
+    const raw = $('fRelay').value.trim();
+    if (raw && !relayAddress(raw)) return 'That relay address does not look right. It looks like wss://robot-relay.NAME.workers.dev';
+    S.carRelay = raw; save();
+    const typed = canonCarKey($('fCarKey').value);
+    if (typed) {
+      if (typed.length < 16) return 'That car key is too short. It has 16 letters and numbers.';
+      setCarKey(typed); $('fCarKey').value = '';
+    }
+    return '';
+  }
+  $('bCarSave').addEventListener('click', () => {
+    const err = saveCarLinkFromForm();
+    if (err) { $('carStatusText').textContent = err; return; }
+    Car.start(); Car.restart();
+    $('carStatusText').textContent = Car.isConfigured() ? 'Saved. Connecting to the car...' : 'Saved. Add the relay address and the car key to drive.';
+  });
+  $('bCarTest').addEventListener('click', () => {
+    const err = saveCarLinkFromForm();
+    if (err) { $('carStatusText').textContent = err; return; }
+    if (!Car.isConfigured()) { $('carStatusText').textContent = 'Add the relay address and the car key first.'; return; }
+    $('carStatusText').textContent = 'Testing the car link...';
+    Car.start();
+    const t0 = now();
+    const check = () => {
+      if (Car.connected) {
+        const t1 = Date.now();
+        Car.send({ c: 'ping', ts: t1 }, 'settings').catch(() => {});
+        setTimeout(() => {
+          showCarStatus();
+          $('carStatusText').textContent = 'The car answered! ' + carStatusLine() + (typeof Car.latencyMs === 'number' ? ' Answer time: ' + Car.latencyMs + ' ms.' : '');
+        }, 1200);
+        return;
+      }
+      if (Car.link === 'badkey' || Car.link === 'error' || now() - t0 > 8000) { showCarStatus(); return; }
+      setTimeout(check, 300);
+    };
+    check();
+  });
+  $('bCarNew').addEventListener('click', () => {
+    if (getCarKey() && !tapTwice($('bCarNew'), 'Tap again: the old car key stops working')) return;
+    const k = newCarKey();
+    setCarKey(k);
+    showKeyBox(groupKey(k));
+    Car.restart();
+    $('carStatusText').textContent = 'New car key made and saved on this phone. Put the same key on the car and in the relay.';
+  });
+  $('bCarShow').addEventListener('click', () => {
+    const k = getCarKey();
+    if (!k) { $('carStatusText').textContent = 'No car key on this phone yet.'; return; }
+    showKeyBox(groupKey(k));
+  });
+  $('bCarHide').addEventListener('click', hideKeyBox);
+  $('bCarCopy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('carKeyText').textContent); $('carStatusText').textContent = 'Car key copied. You can paste it on the car setup page.'; }
+    catch (e) { $('carStatusText').textContent = 'Copy did not work here. Hold your finger on the key to select it.'; }
+  });
+  $('bCarRemove').addEventListener('click', () => {
+    if (!getCarKey()) { showCarStatus(); return; }
+    if (!tapTwice($('bCarRemove'), 'Tap again to remove the car key')) return;
+    setCarKey(''); hideKeyBox(); Car.restart(); showCarStatus();
+  });
+  Car.onEvent((e) => { if (settingsOpen && (e.type === 'link' || e.type === 'peer' || e.type === 'hello')) showCarStatus(); });
+
   function openSettings() {
+    if (Car.isBusy()) Car.stop('settings');            // v13: never drive while settings are open
     if (listening) quietStop();
     if (askOpen) closeAskBar();
     settingsOpen = true;
     sayToken++; clearTimeout(speakTimer); setSpeaking(false); setHappy(false);   // stop talking (and any answer still coming)
     if (synth && (synth.speaking || synth.pending)) { try { synth.cancel(); } catch (e) { /* ignore */ } }
     fillForm();
+    if (window.Brain && Brain.renderSettings) Brain.renderSettings($('brainSettings'));   // v14
     $('settings').classList.add('show');
   }
   function closeSettings() {
     readForm();
+    hideKeyBox();
     settingsOpen = false;
     $('settings').classList.remove('show');
     lastMotionAt = now();
@@ -1442,8 +2393,8 @@
   }
   $('bDone').addEventListener('click', closeSettings);
   $('bReset').addEventListener('click', () => {
-    if (!window.confirm('Put all settings back to the start values?')) return;
-    S = Object.assign({}, DEFAULTS); save(); fillForm(); applyPreview();
+    if (!tapTwice($('bReset'), 'Tap again to reset')) return;
+    S = Object.assign({}, DEFAULTS, { carRelay: S.carRelay }); save(); fillForm(); applyPreview();   // the car link stays
   });
   $('bTestVoice').addEventListener('click', () => say('Hello! This is my voice.'));
   $('bTestGreet').addEventListener('click', () => {
@@ -1460,7 +2411,36 @@
   applyPreview();
   applyDebug();
   $('howSettings').innerHTML = $('howStart').innerHTML;   // the same "How to talk to me" steps in settings
-  log('page ready (version 12): ears=' + (SR ? 'yes' : 'no') + ', mode=' + S.listen + ', hands-free=' + (S.handsFree ? 'on' : 'off') + ', key=' + (getKey() ? 'yes' : 'no'));
+  log('page ready (version 14, brain ' + (window.Brain ? 'on' : 'off') + '): ears=' + (SR ? 'yes' : 'no') + ', mode=' + S.listen + ', hands-free=' + (S.handsFree ? 'on' : 'off') + ', key=' + (getKey() ? 'yes' : 'no') + ', car=' + (Car.isConfigured() ? 'set up' : 'not set up'));
+
+  /* ---------- Hooks for other modules (v14 brain modules, tests) ---------- */
+  function stopTalking() {
+    sayToken++; clearTimeout(speakTimer); setSpeaking(false); setHappy(false);
+    if (synth && (synth.speaking || synth.pending)) { try { synth.cancel(); } catch (e) { /* ignore */ } }
+    if (askCtrl) { askStopped = true; try { askCtrl.abort(); } catch (e) { /* ignore */ } }
+    thinking = false;
+    hideCaptionSoon();
+  }
+  window.RobotCar = Car;                                  // send(cmd, source) -> Promise(ack), stop(reason), status, connected...
+  window.RobotApp = {
+    version: 14,
+    say: (text, done) => say(String(text), done),
+    sayStream: (done) => sayStream(done),
+    think: (q) => think(String(q || '')),
+    hear: (q) => routeHeard(String(q || ''), 'app'),   // as if someone said it (stop check, modules, drive, Claude)
+    log: (m) => log(String(m)),
+    stopTalking: stopTalking,
+    isBusy: () => speaking || thinking || (listening && !!heard),
+    getState: () => ({ mode: mode, speaking: speaking, thinking: thinking, listening: listening, settingsOpen: settingsOpen, car: Car.connected, carBusy: Car.isBusy() }),
+    registerTool(def, run) {                           // add a Claude tool: def = { name, description, input_schema, ... }, run(input) -> string or { content, is_error }
+      if (!def || !def.name || typeof run !== 'function') return false;
+      const i = extraTools.findIndex((t) => t.def.name === def.name);
+      if (i >= 0) extraTools.splice(i, 1);
+      extraTools.push({ def: def, run: run });
+      return true;
+    },
+    registerPrompt(fn) { if (typeof fn === 'function') extraPrompts.push(fn); }
+  };
   if (synth) {
     loadVoices();
     if ('onvoiceschanged' in synth) synth.onvoiceschanged = loadVoices;
@@ -1468,6 +2448,58 @@
   }
   if (!window.isSecureContext) {
     $('startNote').textContent = 'Heads up: open me from my https link, or the camera will not work.';
+  }
+
+  /* ---------- v14: connect the brain (brain/*.js) ---------- */
+  if (window.Brain && Brain.coreReady) {
+    const B = window.Brain;
+    // say(text, {mood, listenAfter}) -> a Promise that always ends (even if something else interrupts me)
+    const brainSay = (text, o) => new Promise((resolve) => {
+      o = o || {};
+      text = String(text || '').trim();
+      let over = false;
+      const end = () => { if (over) return; over = true; clearTimeout(guard); resolve(); };
+      const guard = setTimeout(end, 4000 + speakMs(text || 'x') * 1.5);
+      if (!text) { if (o.listenAfter) maybeAutoListen(); end(); return; }
+      if (o.mood === 'happy') setHappy(true);
+      lastGreetAt = now();
+      say(text, () => { setHappy(false); lastGreetAt = now(); if (o.listenAfter) maybeAutoListen(); end(); });
+    });
+    // games: the ultra-wide back camera (sees the most), then back to the front one
+    const setCameraV14 = async (vc) => {
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      camReady = false;
+      let s2;
+      try { s2 = await navigator.mediaDevices.getUserMedia({ audio: false, video: vc }); }
+      catch (e) { s2 = await openCamera(); stream = s2; video.srcObject = s2; try { await video.play(); } catch (e2) { /* muted */ } camReady = true; prev = null; warmup = 0; throw e; }
+      stream = s2; video.srcObject = s2;
+      try { await video.play(); } catch (e) { /* a muted video still plays */ }
+      camReady = true; prev = null; warmup = 0;
+      return true;
+    };
+    B.useHost({
+      say: brainSay,
+      setCamera: setCameraV14,
+      stopTalking: stopTalking,
+      think: (q) => think(String(q || '')),
+      log: log,
+      video: video,
+      car: Car,
+      getState: () => ({ mode: mode, speaking: speaking, thinking: thinking, listening: listening, settingsOpen: settingsOpen, chat: inWindow() }),   // chat = the no-"Bujji" window after an answer
+      setListenLang: () => {},                        // I read Brain.lang.listenLang() each time I start listening
+      showCaption: showCaption,
+      listenSoon: () => maybeAutoListen(),
+      face: { face: face, svg: $('svg'), eyeL: eyeL, eyeR: eyeR }
+    });
+    if (B.eyes) B.eyes.attach({ face: face, svg: $('svg'), eyeL: eyeL, eyeR: eyeR });
+    B.toolDefs().forEach((def) => RobotApp.registerTool(def, (input) => {   // music, timers, memory, look, plans
+      B.runTool(def.name, input).then((r) => log('tool ' + def.name + ': ' + r.text));
+      return 'started';
+    }));
+    RobotApp.registerPrompt(() => B.systemExtra());
+    B.on('clip', (on) => setSpeaking(!!on));          // a recorded greeting moves my mouth too
+    B.on('bargein', () => { setHappy(false); convoUntil = now() + CHAT_MS; scheduleLoop(300); });
+    log('brain connected: ' + B.intents().length + ' commands, ' + B.toolDefs().length + ' tools');
   }
 })();
 </script>

@@ -1,0 +1,12 @@
+/* Starry Night Bujji (bedtime): a deep blue sky with twinkling stars, a soft moonlit glow, a little moon clip.
+   When I sleep my eyes close into soft curves with lashes. Moonlight Bujji is lavender; Northern Lights has sky ribbons. */
+body.look-night #face { --eye: #8fe6ff; background: radial-gradient(ellipse at 50% 115%, var(--lk-sky, #0b1a3c) 0, #02040b 62%, #000 100%); }
+body.lkf-night-aurora #face { background: radial-gradient(ellipse at 50% 120%, #06211f 0, #01050a 62%, #000 100%); }
+body.look-night .lk-halo .h0 { opacity: .09; } body.look-night .lk-halo .h1 { opacity: .13; } body.look-night .lk-halo .h2 { opacity: .2; }
+body.look-night .lk-lens .hi1 { opacity: .95; }
+body.look-night .lk-lens .sp { opacity: .9; animation: lkTwinkle 3s ease-in-out infinite; }
+body.look-night .lk-cheek .blush { opacity: .35; fill: #b99cff; }
+body.look-night #face[data-expr=happy] .lk-cheek .blush, body.look-night #face.happy .lk-cheek .blush { opacity: .85; }
+body.look-night #face.sleepy #svg { opacity: .8; }
+body.look-night .lk-moonclip .moon { fill: var(--lk-acc, #fff1b8); }
+body.lkf-night-moon .lk-moonclip .sw { transform: scale(1.5); animation: none; }

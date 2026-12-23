@@ -1,0 +1,20 @@
+/* Dress-up Bujji (her "makeup look"): a playful cartoon dress-up for a robot, like a dress-up game.
+   Sparkly eyeshadow bands, long cartoon lashes, round blush stickers with a star, a tiny gem between my eyes.
+   No lips and no grown-up faces: the same friendly smile as always. Rainbow Dress-up uses rainbow bands. */
+body.look-dressup { --lk-cheek: #ff8fc8; --lk-acc2: #fff3a6; }
+body.look-dressup #face { --eye: #9ff4ff; background: radial-gradient(ellipse at 50% 50%, #170c1e 0, #000 72%); }
+body.look-dressup .lk-lens .hi1 { opacity: 1; }
+body.look-dressup .lk-lens .sp { opacity: 1; animation: lkTwinkle 2.2s ease-in-out infinite; }
+body.look-dressup .lk-shadow .s1 { fill: var(--lk-shadow1, #b98cff); } body.look-dressup .lk-shadow .s2 { fill: var(--lk-shadow2, #e0a6ff); } body.look-dressup .lk-shadow .s3 { fill: var(--lk-shadow3, #ff9ad5); }
+body.look-dressup .lk-shadow path { opacity: .9; }
+body.look-dressup .lk-shadow .tw path { fill: #fff; animation: lkTwinkle 1.8s ease-in-out infinite; }
+body.look-dressup .lk-shadow .tw1 path { animation-delay: -.6s; } body.look-dressup .lk-shadow .tw2 path { animation-delay: -1.2s; }
+body.look-dressup .lk-lash path { stroke: #fff; stroke-width: 4; }
+body.look-dressup .lk-cheek .blush { opacity: 0; }
+body.look-dressup .lk-cheek .sticker { opacity: .95; }
+body.look-dressup #face[data-expr=happy] .lk-cheek .sticker, body.look-dressup #face.happy .lk-cheek .sticker { transform: scale(1.15) rotate(-8deg); }
+body.look-dressup #face[data-expr=sulky] .lk-cheek .sticker { transform: scale(1.25); }
+body.look-dressup .lk-brow .b { stroke: #e7d4ff; stroke-width: 4.5; }
+body.look-dressup #face[data-expr=sleepy] .lk-shadow path { opacity: .45; }
+body.look-dressup #face[data-expr=scared] .lk-shadow, body.look-dressup #face[data-expr=dizzy] .lk-shadow { opacity: .4; }
+body.look-dressup #face .b-heart { fill: #ff8fc8; }

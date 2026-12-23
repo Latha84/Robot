@@ -1,0 +1,10 @@
+/* Cute Bujji: round shiny eyes with big sparkles, little lashes, rosy cheeks that glow when I'm happy, and a bow.
+   Mint Flower Bujji is the same face with a mint flower clip and peachy cheeks. */
+body.look-cute #face { --eye: #7af4ff; background: radial-gradient(ellipse at 50% 50%, #0b0f1c 0, #000 70%); }
+body.look-cute .lk-lens .hi1 { opacity: 1; }
+body.look-cute .lk-lens .sp { opacity: 1; animation: lkTwinkle 2.4s ease-in-out infinite; }
+body.look-cute .lk-cheek .blush { opacity: .5; }
+body.look-cute #face[data-expr=happy] .lk-cheek .blush, body.look-cute #face[data-expr=love] .lk-cheek .blush,
+body.look-cute #face[data-expr=victory] .lk-cheek .blush, body.look-cute #face.happy .lk-cheek .blush { opacity: 1; transform: scale(1.25); }
+body.look-cute .lk-halo .h2 { opacity: .18; }
+body.look-cute #face .b-heart { fill: #ff7ab8; }

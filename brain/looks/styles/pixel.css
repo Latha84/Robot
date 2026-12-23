@@ -1,0 +1,32 @@
+/* Pixel Bujji: an 8-bit video game face made of chunky square pixels; pixel hearts, stars and happy eyes, pixel blush.
+   Arcade Bujji adds a glowing neon frame; Retro TV Bujji lives in an old TV set with rabbit-ear antennas and scan lines. */
+body.look-pixel #face .lk-lens .hi1, body.look-pixel #face .lk-lens .hi2 { fill: #fff; opacity: .95; }
+body.look-pixel #face .arc, body.look-pixel #face .b-heart, body.look-pixel #face .b-star, body.look-pixel #face .b-x { display: none !important; }
+body.look-pixel #face.b-heart .lk-px-heart { display: inline; fill: #ff6fae; }
+body.look-pixel #face.b-star .lk-px-star { display: inline; fill: #ffe36f; }
+body.look-pixel #face.b-x .lk-px-x { display: inline; fill: var(--eye); }
+body.look-pixel #face.b-happy .lk-px-arc, body.look-pixel #face.happy .lk-px-arc, body.look-pixel #face .b-closed .lk-px-arc { display: inline; fill: var(--eye); }
+body.look-pixel #face.b-heart .lk-px-arc, body.look-pixel #face.b-star .lk-px-arc, body.look-pixel #face.b-x .lk-px-arc, body.look-pixel #face.b-spiral .lk-px-arc { display: none; }
+body.look-pixel #face .b-spiral path { stroke-linecap: square; stroke-linejoin: miter; stroke-width: 8; }
+body.look-pixel .lk-heart-hi { display: none !important; }
+body.look-pixel .lk-cheek .blush { opacity: 0; }
+body.look-pixel .lk-cheek .px { opacity: .45; }
+body.look-pixel #face[data-expr=happy] .lk-cheek .px, body.look-pixel #face.happy .lk-cheek .px, body.look-pixel #face[data-expr=love] .lk-cheek .px { opacity: 1; }
+body.look-pixel #face[data-expr=sulky] .lk-cheek .px { opacity: .85; transform: scale(1.3); }
+body.look-pixel #face svg { shape-rendering: crispEdges; }
+/* Arcade: neon frame */
+body.look-pixel .lk-neon rect { fill: none; }
+body.look-pixel .lk-neon .n1 { stroke: var(--lk-acc2, #8f7bff); stroke-width: 12; opacity: .22; }
+body.look-pixel .lk-neon .n2 { stroke: var(--lk-acc, #ff5fd2); stroke-width: 5; opacity: .85; animation: lkNeon 5s steps(1) infinite; }
+body.look-pixel .lk-neon .n3 { stroke: #fff; stroke-width: 1.5; opacity: .7; }
+body.look-pixel .lk-neon .pst { fill: var(--lk-acc2, #8f7bff); }
+@keyframes lkNeon { 0%, 46%, 50%, 100% { opacity: .85; } 48% { opacity: .45; } }
+/* Retro TV */
+body.look-pixel .lk-tv .body { fill: #3b2a20; stroke: #d9b27c; stroke-width: 5; }
+body.look-pixel .lk-tv .glass { fill: #030705; stroke: #000; stroke-width: 3; }
+body.look-pixel .lk-tv .ears { fill: none; stroke: #cfd6df; stroke-width: 3.5; stroke-linecap: round; }
+body.look-pixel .lk-tv .ball { fill: #ff6f7d; } body.look-pixel .lk-tv .dome { fill: #cfd6df; }
+body.look-pixel .lk-tv .grill { fill: none; stroke: #d9b27c; stroke-width: 3; stroke-linecap: round; }
+body.look-pixel .lk-tv .knob { fill: #d9b27c; stroke: #3b2a20; stroke-width: 2; }
+body.look-pixel .lk-tv .glare { fill: none; stroke: #fff; stroke-opacity: .12; stroke-width: 6; stroke-linecap: round; }
+body.look-pixel .lk-scan-lines { opacity: .55; }

@@ -1,0 +1,11 @@
+/* Festival faces: the everyday eyes plus a season.
+   Snowy Bujji: falling snow and cosy red earmuffs. Kite Festival Bujji (Sankranti and Pongal): kites and a warm sun.
+   Diwali Lights Bujji: little diya lamps with flickering flames and a warm golden glow. */
+body.look-season .lk-lens .hi1 { opacity: 1; }
+body.look-season .lk-cheek .blush { opacity: .4; }
+body.look-season #face[data-expr=happy] .lk-cheek .blush, body.look-season #face.happy .lk-cheek .blush { opacity: .95; transform: scale(1.2); }
+body.lkf-season-snow { --lk-acc: #ff6f7d; }
+body.lkf-season-snow #face { background: radial-gradient(ellipse at 50% 50%, #08111f 0, #000 72%); }
+body.lkf-season-kite #face { background: radial-gradient(ellipse at 85% 0%, #2a1a05 0, #0b0703 45%, #000 80%); }
+body.lkf-season-diwali #face { background: radial-gradient(ellipse at 50% 110%, #2c1604 0, #0c0602 52%, #000 85%); }
+body.lkf-season-diwali .lk-lens .sp { opacity: 1; fill: #fff3c4; animation: lkTwinkle 1.8s ease-in-out infinite; }

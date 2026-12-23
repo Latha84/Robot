@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bujji phone check</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: calc(env(safe-area-inset-top) + 12px) 14px 40px; background: #070b18; color: #e8f6ff; font: 17px/1.45 -apple-system, "Segoe UI", sans-serif; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  .card { background: #101a30; border: 1px solid #26355a; border-radius: 16px; padding: 14px; margin: 14px 0; }
+  .card h2 { font-size: 19px; margin: 0 0 6px; }
+  button { font: inherit; font-weight: 700; padding: 12px 16px; border-radius: 12px; border: 0; background: #6ff3ff; color: #04202a; margin: 4px 6px 4px 0; }
+  button.no { background: #2a3558; color: #e8f6ff; }
+  .out { margin-top: 8px; color: #bfefff; font-size: 15px; white-space: pre-wrap; }
+  .hint { color: #9db3c8; font-size: 14px; }
+  #summary { border-color: #7dff9a; }
+  #summary pre { white-space: pre-wrap; font: 14px/1.4 ui-monospace, Menlo, monospace; margin: 0; }
+  video { width: 160px; border-radius: 10px; }
+  #yt { width: 100%; max-width: 420px; aspect-ratio: 16/9; border: 0; border-radius: 10px; display: none; }
+</style>
+</head>
+<body>
+  <h1>Bujji phone check</h1>
+  <div class="hint">Open this on the robot's iPhone. Do the cards in order; each takes under a minute. At the end, take ONE screenshot of the green box. The results are also saved for the robot on this phone.</div>
+
+  <div class="card"><h2>1. Start</h2>
+    <div class="hint">Volume up, silent switch off. This tap lets the page use sound and the motion sensor.</div>
+    <button id="bGo">Start the check</button><div class="out" id="o1"></div></div>
+
+  <div class="card"><h2>2. Voices</h2>
+    <div class="hint">Listen to each one. Then tap Good or Bad.</div>
+    <button data-say="ta">Tamil voice</button><button data-say="te">Telugu voice</button><button data-say="roman">Tamil in English letters</button><button data-say="en">English voice</button>
+    <div class="out" id="o2"></div>
+    <div><button class="no" data-vote="ta:good">Tamil good</button><button class="no" data-vote="ta:bad">Tamil bad</button><button class="no" data-vote="te:good">Telugu good</button><button class="no" data-vote="te:bad">Telugu bad</button><button class="no" data-vote="roman:good">English-letters good</button><button class="no" data-vote="roman:bad">English-letters bad</button></div></div>
+
+  <div class="card"><h2>3. Listening in Tamil and Telugu</h2>
+    <div class="hint">Tap a button, then say the words in that language (a Tamil speaker for Tamil).</div>
+    <button data-hear="ta-IN">Tamil: say "Vanakkam, eppadi irukkeenga"</button>
+    <button data-hear="te-IN">Telugu: say "Namaskaram, ela unnaru"</button>
+    <button data-hear="en-IN">Indian English: say "Hello robot, how are you"</button>
+    <div class="out" id="o3"></div></div>
+
+  <div class="card"><h2>4. "Stop" while the robot talks</h2>
+    <div class="hint">Tap Start. While the robot is still talking, say "STOP" loudly.</div>
+    <button id="bBarge">Start</button><div class="out" id="o4"></div>
+    <div><button class="no" data-vote="loud:yes">My voice stayed loud</button><button class="no" data-vote="loud:no">It got quiet or cut out</button></div></div>
+
+  <div class="card"><h2>5. Pick me up</h2>
+    <div class="hint">After card 1, lift the phone up off the table and put it back.</div>
+    <div class="out" id="o5">Waiting for card 1...</div></div>
+
+  <div class="card"><h2>6. Camera, faces and people (on this phone)</h2>
+    <div class="hint">Look at the camera. This downloads the face tool (about 7 MB) and the person finder (about 18 MB) once.</div>
+    <button id="bCam">Test the camera tools</button><video id="cam" playsinline muted autoplay></video><div class="out" id="o6"></div></div>
+
+  <div class="card"><h2>7. YouTube music</h2>
+    <div class="hint">Tap Start. If the video does not play by itself, tap the video once. After 8 seconds I switch to a second video without a tap.</div>
+    <button id="bYt">Start</button><iframe id="yt" allow="autoplay; encrypted-media" title="test video"></iframe><div class="out" id="o7"></div></div>
+
+  <div class="card"><h2>8. Game camera, body poses and maps</h2>
+    <div class="hint">Do card 6 first (it asks for the camera). Then stand back so your whole body shows, and raise one hand when it says so.</div>
+    <button id="bGame">Test</button><video id="cam2" playsinline muted autoplay></video><div class="out" id="o8"></div></div>
+
+  <div class="card" id="summary"><h2>Results</h2><pre id="sum">Not started.</pre></div>
+
+<script src="core.js"></script>
+<script src="libs.js"></script>
+<script>
+(() => {
+  'use strict';
+  const B = window.Brain, $ = (id) => document.getElementById(id);
+  const R = {};                                   // results
+  const out = (id, t) => { $(id).textContent = t; };
+  const show = () => {
+    const ua = navigator.userAgent, ios = (/OS (\d+)_(\d+)/.exec(ua) || []).slice(1).join('.');
+    R.device = (/iPhone/.test(ua) ? 'iPhone iOS ' + ios : ua.slice(0, 60)) + (navigator.standalone ? ', home screen app' : ', Safari');
+    $('sum').textContent = Object.keys(R).map((k) => k + ': ' + R[k]).join('\n');
+  };
+  // results the robot uses (same phone, same site): which languages Safari can hear, and barge-in on/off
+  const saveForRobot = () => {
+    const hear = B.store.get('hearOK', {});
+    if (R.hear_ta) hear.ta = /^yes/.test(R.hear_ta) ? 'yes' : 'no';
+    if (R.hear_te) hear.te = /^yes/.test(R.hear_te) ? 'yes' : 'no';
+    B.store.set('hearOK', hear);
+    if (R.bargein_heard && R.voice_loud) B.setSetting('bargeIn', /^yes/.test(R.bargein_heard) && R.voice_loud === 'yes');
+  };
+  const synth = window.speechSynthesis;
+  const voices = () => (synth ? synth.getVoices() : []);
+  const pick = (re) => voices().filter((v) => re.test(v.lang));
+  const speak = (text, voice, lang) => new Promise((res) => {
+    if (!synth) return res(false);
+    const u = new SpeechSynthesisUtterance(text);
+    if (voice) { u.voice = voice; u.lang = voice.lang; } else if (lang) u.lang = lang;
+    u.onend = () => res(true); u.onerror = () => res(false);
+    synth.speak(u);
+  });
+
+  /* 1. start: sound + motion permission */
+  $('bGo').onclick = () => {
+    if (synth) synth.speak(new SpeechSynthesisUtterance('Hello! Let us check my phone.'));
+    if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') {
+      DeviceMotionEvent.requestPermission().then((r) => { R.motion_permission = r; show(); }).catch((e) => { R.motion_permission = 'error'; show(); });
+    } else R.motion_permission = window.DeviceMotionEvent ? 'not needed' : 'no sensor';
+    R.battery_api = navigator.getBattery ? 'yes' : 'no (expected on iPhone)';
+    R.indexeddb = window.indexedDB ? 'yes' : 'no';
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then((p) => { R.storage_kept = p ? 'yes' : 'not promised'; show(); });
+    const list = (re, label) => label + ': ' + (pick(re).map((v) => v.name + (v.localService ? '' : ' (online)')).join(', ') || 'NONE');
+    setTimeout(() => {
+      R.voices_ta = pick(/^ta/i).map((v) => v.name).join(', ') || 'none';
+      R.voices_te = pick(/^te/i).map((v) => v.name).join(', ') || 'none';
+      R.voices_en_in = pick(/^en[-_]in/i).map((v) => v.name).join(', ') || 'none';
+      R.voices_total = voices().length;
+      out('o1', 'Started.\n' + list(/^ta/i, 'Tamil voices') + '\n' + list(/^te/i, 'Telugu voices') + '\n' + list(/^en[-_]in/i, 'Indian English voices'));
+      show();
+    }, 600);
+  };
+
+  /* 2. voices */
+  document.querySelectorAll('[data-say]').forEach((b) => b.onclick = async () => {
+    const k = b.dataset.say;
+    const line = { ta: 'வணக்கம்! எப்படி இருக்கீங்க? ஹேப்பி நியூ இயர்!', te: 'నమస్కారం! ఎలా ఉన్నారు? హ్యాపీ న్యూ ఇయర్!', roman: 'Vanakkam! Eppadi irukkeenga? Vaanga, vaanga! Happy New Year!', en: 'Hello! Happy New Year! So happy you came!' }[k];
+    const v = k === 'ta' ? pick(/^ta/i)[0] : k === 'te' ? pick(/^te/i)[0] : k === 'roman' ? pick(/^en[-_]in/i)[0] : pick(/^en[-_]us/i)[0];
+    out('o2', 'Speaking with: ' + (v ? v.name + ' (' + v.lang + ')' : 'no ' + k + ' voice; letting the phone choose'));
+    await speak(line, v, k === 'ta' ? 'ta-IN' : k === 'te' ? 'te-IN' : 'en-US');
+  });
+  document.querySelectorAll('[data-vote]').forEach((b) => b.onclick = () => {
+    const [k, v] = b.dataset.vote.split(':');
+    if (k === 'loud') R.voice_loud = v; else R['sounds_' + k] = v;
+    saveForRobot(); show();
+  });
+
+  /* 3. listening */
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const scriptOf = (t) => (/[\u0B80-\u0BFF]/.test(t) ? 'Tamil letters' : /[\u0C00-\u0C7F]/.test(t) ? 'Telugu letters' : /[a-z]/i.test(t) ? 'English letters' : 'nothing');
+  document.querySelectorAll('[data-hear]').forEach((b) => b.onclick = () => {
+    const lang = b.dataset.hear, key = 'hear_' + lang.slice(0, 2) + (lang === 'en-IN' ? '_in' : '');
+    if (!SR) { out('o3', 'This browser cannot listen.'); return; }
+    let r; try { r = new SR(); } catch (e) { out('o3', 'Listening failed: ' + e.message); return; }
+    r.lang = lang; r.interimResults = false; r.continuous = false;
+    let got = '';
+    out('o3', 'Listening in ' + lang + '... talk now.');
+    r.onresult = (ev) => { got = Array.from(ev.results).map((x) => x[0].transcript).join(' '); };
+    r.onerror = (ev) => { R[key] = 'no (' + ev.error + ')'; out('o3', lang + ' error: ' + ev.error); saveForRobot(); show(); };
+    r.onend = () => {
+      if (R[key] && /^no \(/.test(R[key]) && !got) return;
+      const sc = scriptOf(got);
+      const ok = lang === 'ta-IN' ? sc === 'Tamil letters' : lang === 'te-IN' ? sc === 'Telugu letters' : sc === 'English letters';
+      R[key] = (ok ? 'yes' : 'no') + ' (heard ' + sc + ': "' + got.slice(0, 40) + '")';
+      out('o3', lang + ': "' + got + '"  -> ' + sc);
+      saveForRobot(); show();
+    };
+    try { r.start(); } catch (e) { out('o3', 'Could not start: ' + e.message); }
+  });
+
+  /* 4. barge-in: listen while talking */
+  $('bBarge').onclick = async () => {
+    if (!SR || !synth) { out('o4', 'Not possible in this browser.'); return; }
+    out('o4', 'Talking... say STOP while I talk.');
+    const long = 'Once upon a time, a little robot rolled across the kitchen floor, looking for crumbs, singing a happy song, and counting the tiles one by one, one, two, three, four, five, six, seven, eight, nine, ten.';
+    const u = new SpeechSynthesisUtterance(long);
+    let heard = '', stoppedAt = 0;
+    const t0 = Date.now();
+    synth.speak(u);
+    await new Promise((r) => setTimeout(r, 600));
+    let r; try { r = new SR(); r.lang = 'en-US'; r.interimResults = true; r.continuous = true; } catch (e) { out('o4', 'Second ears failed.'); return; }
+    r.onresult = (ev) => {
+      heard = Array.from(ev.results).map((x) => x[0].transcript).join(' ').toLowerCase();
+      if (/\bstop\b/.test(heard.replace(/don.t stop/g, '')) && !stoppedAt) { stoppedAt = Date.now(); synth.cancel(); try { r.abort(); } catch (e) { /* ignore */ } }
+    };
+    r.onerror = (ev) => { R.bargein_heard = 'no (' + ev.error + ')'; show(); };
+    try { r.start(); } catch (e) { R.bargein_heard = 'no (could not start)'; show(); return; }
+    setTimeout(() => {
+      try { r.abort(); } catch (e) { /* ignore */ }
+      R.bargein_heard = stoppedAt ? 'yes, stopped ' + ((stoppedAt - t0) / 1000).toFixed(1) + ' s in' : 'no (did not hear stop)';
+      out('o4', R.bargein_heard + '. Now tap: did my voice stay loud?');
+      saveForRobot(); show();
+    }, 14000);
+  };
+
+  /* 5. motion */
+  let base = null, lifted = false;
+  window.addEventListener('devicemotion', (e) => {
+    const a = e.acceleration, g = e.accelerationIncludingGravity;
+    if (!a || a.x == null) return;
+    const lin = Math.hypot(a.x, a.y, a.z);
+    if (!base && g) base = { x: g.x, y: g.y, z: g.z };
+    if (lin > 1.6 && !lifted) { lifted = true; R.motion = 'yes, felt the lift'; out('o5', 'I felt that! (' + lin.toFixed(1) + ')'); show(); }
+    else if (!lifted) out('o5', 'Motion sensor on. Lift me! (' + lin.toFixed(2) + ')');
+  });
+
+  /* 6. camera tools */
+  $('bCam').onclick = async () => {
+    const v = $('cam');
+    try { v.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } }); await v.play(); }
+    catch (e) { out('o6', 'Camera: ' + e.name); R.camera = 'no (' + e.name + ')'; show(); return; }
+    R.camera = 'yes ' + v.videoWidth + 'x' + v.videoHeight;
+    out('o6', 'Loading the face tool...'); show();
+    try {
+      let t = performance.now();
+      const api = await B.libs.faceapi();
+      const base = B.libs.FACEAPI.models;
+      await api.nets.tinyFaceDetector.loadFromUri(base); await api.nets.faceLandmark68Net.loadFromUri(base); await api.nets.faceRecognitionNet.loadFromUri(base);
+      R.face_tool_load = ((performance.now() - t) / 1000).toFixed(1) + ' s';
+      t = performance.now();
+      const d = await api.detectAllFaces(v, new api.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.45 })).withFaceLandmarks().withFaceDescriptors();
+      const t1 = performance.now() - t;
+      t = performance.now();
+      await api.detectAllFaces(v, new api.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.45 })).withFaceLandmarks().withFaceDescriptors();
+      R.face_check = d.length + ' face(s), ' + Math.round(performance.now() - t) + ' ms per look (first ' + Math.round(t1) + ' ms)';
+      out('o6', 'Face tool OK: ' + R.face_check + '. Loading the person finder...'); show();
+    } catch (e) { R.face_tool = 'failed: ' + e.message; show(); }
+    try {
+      const L = B.libs.MEDIAPIPE;
+      let t = performance.now();
+      const [bundle, loader, wasm] = await Promise.all([B.libs.blobUrl(L.bundle, L.bundleSri, 'text/javascript'), B.libs.blobUrl(L.loader, L.loaderSri, 'text/javascript'), B.libs.blobUrl(L.wasm, L.wasmSri, 'application/wasm')]);
+      const mp = await import(bundle);
+      let det;
+      try { det = await mp.ObjectDetector.createFromOptions({ wasmLoaderPath: loader, wasmBinaryPath: wasm }, { baseOptions: { modelAssetPath: L.person, delegate: 'GPU' }, scoreThreshold: 0.4, categoryAllowlist: ['person'], runningMode: 'VIDEO' }); R.person_gpu = 'yes'; }
+      catch (e) { det = await mp.ObjectDetector.createFromOptions({ wasmLoaderPath: loader, wasmBinaryPath: wasm }, { baseOptions: { modelAssetPath: L.person, delegate: 'CPU' }, scoreThreshold: 0.4, categoryAllowlist: ['person'], runningMode: 'VIDEO' }); R.person_gpu = 'no, CPU'; }
+      R.person_tool_load = ((performance.now() - t) / 1000).toFixed(1) + ' s';
+      t = performance.now();
+      const res = det.detectForVideo(v, performance.now());
+      R.person_check = (res.detections || []).length + ' person(s), ' + Math.round(performance.now() - t) + ' ms';
+      out('o6', 'Done. Faces: ' + (R.face_check || R.face_tool) + '. People: ' + R.person_check); show();
+    } catch (e) { R.person_tool = 'failed: ' + e.message; show(); }
+  };
+
+  /* 8. games: the ultra-wide back camera, body poses (first hand up), and the free maps services */
+  $('bGame').onclick = async () => {
+    const v = $('cam2');
+    try {
+      const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+      R.cameras = cams.map((d) => d.label || '(no name yet)').join(' | ') || 'none';
+      const wide = cams.find((d) => /ultra ?wide/i.test(d.label));
+      R.ultra_wide = wide ? 'yes: ' + wide.label : 'no (I will use the plain back camera)';
+      const st = await navigator.mediaDevices.getUserMedia({ video: wide ? { deviceId: { exact: wide.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } } : { facingMode: { ideal: 'environment' } } });
+      v.srcObject = st; await v.play();
+      R.game_camera = 'opened ' + v.videoWidth + 'x' + v.videoHeight;
+    } catch (e) { R.game_camera = 'failed: ' + e.name; }
+    show();
+    out('o8', 'Loading the body-pose tool (about 6 MB, once)...');
+    try {
+      if (!v.videoWidth) { const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } }); v.srcObject = st; await v.play(); }
+      const L = B.libs.MEDIAPIPE;
+      let t = performance.now();
+      const [bundle, loader, wasm] = await Promise.all([B.libs.blobUrl(L.bundle, L.bundleSri, 'text/javascript'), B.libs.blobUrl(L.loader, L.loaderSri, 'text/javascript'), B.libs.blobUrl(L.wasm, L.wasmSri, 'application/wasm')]);
+      const mp = await import(bundle), fs = { wasmLoaderPath: loader, wasmBinaryPath: wasm };
+      const o = (d) => ({ baseOptions: { modelAssetPath: L.pose, delegate: d }, runningMode: 'VIDEO', numPoses: 8 });
+      let pl; try { pl = await mp.PoseLandmarker.createFromOptions(fs, o('GPU')); R.pose_gpu = 'yes'; } catch (e) { pl = await mp.PoseLandmarker.createFromOptions(fs, o('CPU')); R.pose_gpu = 'no, CPU'; }
+      R.pose_tool_load = ((performance.now() - t) / 1000).toFixed(1) + ' s';
+      out('o8', 'Raise one hand now!');
+      let best = 0, n = 0, ms = 0, ts = 0;
+      const t0 = performance.now();
+      while (performance.now() - t0 < 5000) {
+        const a = performance.now(); ts = Math.max(ts + 1, a);
+        const r = pl.detectForVideo(v, ts); ms += performance.now() - a; n++;
+        (r.landmarks || []).forEach((lm) => { if (Math.min(lm[15].y, lm[16].y) < lm[0].y - 0.03) best++; });
+        await new Promise((res) => setTimeout(res, 50));
+      }
+      R.pose_check = Math.round(ms / n) + ' ms per look, ' + (best ? 'saw a raised hand' : 'no raised hand seen');
+    } catch (e) { R.pose_check = 'failed: ' + e.message; }
+    show();
+    out('o8', 'Checking the free map services...');
+    try { const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=Eiffel%20Tower'); const j = await r.json(); R.maps_places = j && j[0] ? 'yes' : 'no result'; } catch (e) { R.maps_places = 'failed: ' + e.message; }
+    const tryRoute = async (base) => { const r = await fetch(base + '2.2945,48.8584;2.3376,48.8606?overview=false'); const j = await r.json(); return j.code === 'Ok'; };
+    try { R.maps_route = (await tryRoute('https://routing.openstreetmap.de/routed-car/route/v1/driving/')) ? 'yes (first service)' : 'no answer'; }
+    catch (e) { try { R.maps_route = (await tryRoute('https://router.project-osrm.org/route/v1/driving/')) ? 'yes (backup service)' : 'no answer'; } catch (e2) { R.maps_route = 'failed: ' + e2.message; } }
+    out('o8', 'Done. ' + R.ultra_wide + '. Poses: ' + R.pose_check + '. Maps: ' + R.maps_places + ' / ' + R.maps_route);
+    if (v.srcObject) v.srcObject.getTracks().forEach((t) => t.stop());
+    show();
+  };
+
+  /* 7. YouTube: does it start by itself? does the next song start without a tap? */
+  $('bYt').onclick = () => {
+    const f = $('yt'), ORIGIN = 'https://www.youtube-nocookie.com';
+    let state = -1, plays = 0;
+    f.style.display = 'block';
+    f.src = ORIGIN + '/embed/jNQXAC9IVRw?enablejsapi=1&playsinline=1&autoplay=1&origin=' + encodeURIComponent(location.origin);
+    const hello = () => f.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), ORIGIN);
+    f.onload = () => { hello(); setTimeout(hello, 500); };
+    window.addEventListener('message', (e) => {
+      if (e.origin !== ORIGIN) return;
+      let d; try { d = JSON.parse(e.data); } catch (x) { return; }
+      const st = d.event === 'onStateChange' ? d.info : d.info && d.info.playerState;
+      if (st != null) state = st;
+      if (state === 1) plays++;
+    });
+    out('o7', 'Loading...');
+    setTimeout(() => { R.youtube_autoplay = state === 1 ? 'yes, played by itself' : 'no (needs a tap), state ' + state; out('o7', R.youtube_autoplay + '. If it is not playing, tap the video now.'); show(); }, 4000);
+    setTimeout(() => {
+      state = -1;
+      f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'loadVideoById', args: ['jNQXAC9IVRw'] }), ORIGIN);
+      setTimeout(() => { R.youtube_next_without_tap = state === 1 ? 'yes' : 'no, state ' + state; out('o7', 'Second video: ' + R.youtube_next_without_tap); show(); }, 4000);
+    }, 12000);
+  };
+  show();
+})();
+</script>
+</body>
+</html>

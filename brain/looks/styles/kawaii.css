@@ -1,0 +1,14 @@
+/* Kawaii Pastel Bujji: tall sparkly eyes with star shines, a little cat smile, blush lines, pastel colours and a star clip.
+   Lilac Dream Bujji is the same face in lilac. */
+body.look-kawaii { --lk-cheek: #ffb09a; --lk-acc: #ffd98a; }
+body.look-kawaii #face { --eye: #a6f6ff; background: radial-gradient(ellipse at 50% 52%, #130d1c 0, #000 72%); }
+body.look-kawaii .lk-lens .hi1 { opacity: 1; }
+body.look-kawaii .lk-lens .sp { opacity: 1; animation: lkTwinkle 2s ease-in-out infinite; }
+body.look-kawaii .lk-lens .hi2 { opacity: .95; }
+body.look-kawaii .lk-cheek .blush { opacity: .55; }
+body.look-kawaii .lk-cheek .lines { opacity: .85; }
+body.look-kawaii #face[data-expr=happy] .lk-cheek .blush, body.look-kawaii #face[data-expr=love] .lk-cheek .blush, body.look-kawaii #face.happy .lk-cheek .blush { opacity: 1; transform: scale(1.22); }
+body.look-kawaii #face[data-expr=happy] .lk-cheek .lines, body.look-kawaii #face.happy .lk-cheek .lines { opacity: 1; transform: scale(1.15); }
+body.look-kawaii .lk-m .ln { stroke-width: 5; }
+body.look-kawaii .lk-brow .b { stroke-width: 5; }
+body.look-kawaii #face .b-heart { fill: #ff9ccc; }

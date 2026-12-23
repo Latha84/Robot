@@ -1,0 +1,8 @@
+/* Party Bujji: a striped party hat, falling confetti, twinkly eyes and rosy cheeks.
+   New Year Bujji: a gold hat and golden sparkle rain. Birthday Bujji: a blue hat and balloons floating up. */
+body.look-party { --lk-acc: #ff7eb6; --lk-acc2: #fff3a6; }
+body.look-party .lk-lens .hi1 { opacity: 1; }
+body.look-party .lk-lens .sp { opacity: 1; animation: lkTwinkle 1.3s ease-in-out infinite; }
+body.look-party .lk-cheek .blush { opacity: .45; }
+body.look-party #face[data-expr=happy] .lk-cheek .blush, body.look-party #face.happy .lk-cheek .blush, body.look-party #face[data-expr=victory] .lk-cheek .blush { opacity: 1; transform: scale(1.25); }
+body.look-party .lk-hat .sw { animation: lkSway 2.2s ease-in-out infinite; }

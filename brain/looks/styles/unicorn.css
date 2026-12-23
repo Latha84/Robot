@@ -1,0 +1,18 @@
+/* Unicorn Bujji: a little glowing pastel-rainbow horn, rainbow cheeks, starry sparkles in my eyes and in the air,
+   a soft rainbow behind me. The thinking dots float up to my right (the horn is in the middle). */
+body.look-unicorn #face { --eye: #a8f5ff; background: radial-gradient(ellipse at 50% 50%, #140d22 0, #000 72%); }
+/* a soft rainbow arc over my head (sized in the face's own units, so it fits both ways the phone is held) */
+body.look-unicorn #face { --u: min(calc(100vw / 340), calc(100vh / 300)); }
+body.look-unicorn #face::before { content: ''; position: absolute; z-index: 0; left: 50%; top: calc(50% - 125 * var(--u)); width: calc(300 * var(--u)); height: calc(300 * var(--u)); transform: translate(-50%, 0); border-radius: 50%; opacity: .3; pointer-events: none;
+  background: radial-gradient(circle closest-side, transparent 0 79%, #b3e8ff 79% 83%, #c9b3ff 83% 87%, #ffb3dc 87% 91%, #fff0a8 91% 95%, #b8ffd0 95% 99%, transparent 99%);
+  -webkit-mask: linear-gradient(#000 0 47%, transparent 58%); mask: linear-gradient(#000 0 47%, transparent 58%); }
+body.look-unicorn .lk-lens .hi1 { opacity: 1; }
+body.look-unicorn .lk-lens .sp { opacity: 1; fill: #fff6c8; animation: lkTwinkle 1.7s ease-in-out infinite; }
+body.look-unicorn .lk-cheek .blush { opacity: .18; fill: #ffb3dc; }
+body.look-unicorn .lk-cheek .rainbow { opacity: .95; }
+body.look-unicorn .lk-cheek .rainbow path { fill: none; stroke-width: 3.2; stroke-linecap: round; }
+body.look-unicorn .lk-cheek .rainbow .r1 { stroke: #ffb3dc; } body.look-unicorn .lk-cheek .rainbow .r2 { stroke: #fff0a8; } body.look-unicorn .lk-cheek .rainbow .r3 { stroke: #b3e8ff; }
+body.look-unicorn #face[data-expr=happy] .lk-cheek .rainbow, body.look-unicorn #face.happy .lk-cheek .rainbow { transform: scale(1.25); }
+body.look-unicorn #face[data-expr=happy] .lk-cheek .blush, body.look-unicorn #face.happy .lk-cheek .blush { opacity: .6; }
+body.look-unicorn #face .b-heart { fill: #ffa6d6; }
+body.look-unicorn .lk-brow .b { stroke-width: 5; }
