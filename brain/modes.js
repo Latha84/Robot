@@ -321,7 +321,7 @@
         if (B.faces && B.faces.people().length) { try { const r = await B.faces.identify(B.host.video); if (r.match && r.match.confident && !named[r.match.name]) who = r.match.person; } catch (e) { /* no name */ } }
         count++;
         if (who) { named[who.name] = 1; if (B.eyes) B.eyes.mood('love', 1000); await B.say(B.lang ? B.lang.greetLine(who).text : 'Hi ' + who.name + '!'); }
-        else { if (B.eyes) B.eyes.mood('happy', 900); await B.say(B.pick(['Hi there!', 'Hello!', 'Hi! ' + String(B.setting('partyLine', 'Happy New Year!'))])); }
+        else { if (B.eyes) B.eyes.mood('happy', 900); { const pl = B.lang && B.lang.partyLine ? B.lang.partyLine() : ''; await B.say(B.pick(['Hi there!', 'Hello!', pl ? 'Hi! ' + pl : 'Hi! Nice to see you!'])); } }
       }
       if (game !== me) return;                         // stopped while I was talking: no more turns
       await B.car.send(B.gameTurn(40), 'brain');        // 40%, in place (Wave 1)

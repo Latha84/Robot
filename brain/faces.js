@@ -436,7 +436,7 @@
       F.addTonight(a.name);
       if (B.lang) B.lang.setPerson({ name: a.name, lang: B.lang.heardLang() !== 'en' ? B.lang.heardLang() : B.setting('defaultLang', 'en') });
       if (B.eyes) B.eyes.mood('wiggle', 1200);
-      return B.say(B.lang ? B.lang.niceLine(a.name, B.lang.replyLang()) + ' ' + String(B.setting('partyLine', 'Happy New Year!')) : 'Nice to meet you, ' + a.name + '!', { listenAfter: true });
+      return B.say(B.lang ? (B.lang.niceLine(a.name, B.lang.replyLang()) + ' ' + (B.lang.partyLine ? B.lang.partyLine() : '')).trim() : 'Nice to meet you, ' + a.name + '!', { listenAfter: true });
     }
   });
   // "Robot, who am I?" / "do you know me?"

@@ -152,7 +152,16 @@
 
   /* ---------- greetings at the door (the face greeting picks one) ---------- */
   // Lines to check with Latha before any voice clips are recorded (her rule: words first, then voice).
-  const PARTY = () => String(B.setting('partyLine', 'Happy New Year!') || '').trim();
+  // v14.6: the party line follows the date ("Happy New Year!" from Dec 31 to Jan 7) unless she typed her own
+  const nyWeek = (d) => (d.getMonth() === 11 && d.getDate() >= 31) || (d.getMonth() === 0 && d.getDate() <= 7);
+  L.partyLine = () => { const s = B.setting('partyLine', null); if (s != null) return String(s).trim(); return nyWeek(B.clock()) ? 'Happy New Year!' : ''; };
+  const PARTY = () => L.partyLine();
+  // the host's "Everything is ready!" only on the party day: the 'partyDay' setting (YYYY-MM-DD), else Dec 31 and Jan 1
+  L.isPartyDay = () => {
+    const d = B.clock(), set = String(B.setting('partyDay', '') || '').trim();
+    if (set) return set === d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    return (d.getMonth() === 11 && d.getDate() === 31) || (d.getMonth() === 0 && d.getDate() === 1);
+  };
   L.GREET = {
     ta: [
       { native: 'வணக்கம் {name}! வாங்க, வாங்க! {party}', roman: 'Vanakkam {name}! Vaanga, vaanga! {party}' },
@@ -191,7 +200,7 @@
   // A greeting line for a known person, in their language (native letters if this phone can speak them).
   L.greetLine = (p) => {
     const code = p ? L.langOf(p) : 'en';
-    const list = (p && p.role === 'host' ? L.GREET.host[code] : L.GREET[code]) || L.GREET.en;
+    const list = (p && p.role === 'host' && L.isPartyDay() ? L.GREET.host[code] : L.GREET[code]) || L.GREET.en;   // v14.6 (polish #6)
     const ny = /new year/i.test(PARTY());
     const ok = list.filter((g) => !g.newYear || ny);
     let g = B.pick(ok);
@@ -234,7 +243,7 @@
     box.appendChild(B.ui.select('My owner hears me in', 'ownerLang', 'en', [['en', 'English'], ['te', 'Telugu'], ['ta', 'Tamil']]));
     box.appendChild(B.ui.hint('Everyone else I know hears the language in your face list (languages.txt: "Name: Tamil", "Name: Telugu, host"). People I don\'t know and kids: English, unless they speak Tamil or Telugu first.'));
     box.appendChild(B.ui.check('Also say "Vanakkam! Neenga yaaru?" to people I don\'t know', 'unknownTamil', false));
-    const party = B.ui.el('input', { type: 'text' }); party.value = B.setting('partyLine', 'Happy New Year!');
+    const party = B.ui.el('input', { type: 'text' }); party.value = L.partyLine();
     party.addEventListener('change', () => B.setSetting('partyLine', party.value.trim()));
     box.appendChild(B.ui.el('label', { text: 'Party words in my greetings (empty = none)' })); box.appendChild(party);
   }, 30);

@@ -25,7 +25,8 @@
 
   /* ---------- time helpers (B.clock() is the real clock; tests use a pretend one) ---------- */
   const mins = (hhmm) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
-  const hhmm = (m) => { m = ((m % 1440) + 1440) % 1440; const h = Math.floor(m / 60), mm = m % 60; return (h % 12 || 12) + ':' + String(mm).padStart(2, '0') + (h < 12 ? ' AM' : ' PM'); };
+  // v14.6 (polish #5): whole minutes (a note made at 9:30 and a few seconds said "9:30.0166 PM")
+  const hhmm = (m) => { m = ((Math.floor(m) % 1440) + 1440) % 1440; const h = Math.floor(m / 60), mm = m % 60; return (h % 12 || 12) + ':' + String(mm).padStart(2, '0') + (h < 12 ? ' AM' : ' PM'); };
   const dayOf = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   const nowMin = (d) => d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
   const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
@@ -220,7 +221,7 @@
   // Wave 1 (C3): in her room only an ALLOW-LIST of my own on-phone commands runs (helper answers, stop, time, jokes,
   // timers, music controls...). Everything else gets a friendly no: anything with the camera, and anything that would
   // need Claude (nothing at all goes to Claude in her room; talk.js and the robot page refuse it too).
-  K.PRIVATE_OK = /^(?:stop everything|stop: idle|owner: (?:gate|who is boss)|kid: (?!private room).+|table: (?:on|off)|charged|battery question|praise|loyal to Latha|screen: close|repeat|time|date|joke|riddle|riddle answer|fun fact|compliment|coin|dice|pick a number|rock paper scissors|rps pick|calculator|convert units|spell|countdown days|help|name|timer(?:: .+)?|music: (?:pause|resume|stop|next|louder|quieter|volume n|what song|stop dancing)|video: (?:bigger|smaller|back to face)|route: (?:at home|go home|home yes)|list: (?:add|read|remove)|game: (?:stop|quiz answer)|referee: (?:done|stop|stop game|times up)|see: stop following|photo: stop|gossip: off|translator: off|tutor: stop|mode)$/;
+  K.PRIVATE_OK = /^(?:stop everything|stop: idle|stop: no game|greet: good morning|greet: good night|owner: (?:gate|who is boss)|kid: (?!private room).+|table: (?:on|off)|charged|battery question|praise|loyal to Latha|screen: close|repeat|time|date|joke|riddle|riddle answer|fun fact|compliment|coin|dice|pick a number|rock paper scissors|rps pick|calculator|convert units|spell|countdown days|help|name|timer(?:: .+)?|music: (?:pause|resume|stop|next|louder|quieter|volume n|what song|stop dancing)|video: (?:bigger|smaller|back to face)|route: (?:at home|go home|home yes)|list: (?:add|read|remove)|game: (?:stop|quiz answer)|referee: (?:done|stop|stop game|times up)|see: stop following|photo: stop|gossip: off|translator: off|tutor: stop|mode)$/;
   const CAMERA_ASK = /\b(photo|photos|picture|pictures|pic|selfie|camera|video of|what do you see|what can you see|who is this|whos this|who am i|who do you see|look at (?:this|me|my)|find (?:my|the)|follow me|homework|scan|freeze|hide and seek)\b/;
   let prScan = false;
   B.intent({ name: 'kid: private room', priority: 97,
@@ -398,7 +399,7 @@
     const me = visiting = { kind: 'bed' + step };
     parked = false;
     const stopped = () => {                     // a person stopped the bedtime visit: stay put, privacy on, a note for mom
-      if (step === 0) note('the good-night visit was stopped at ' + hhmm(nowMin(B.clock())) + ' (bedtime ' + hhmm(K.bedtime()) + ').');
+      if (step === 0) note('the good-night visit was stopped.');   // v14.6: the note already says when ("at 9:30 PM, ...")
       if (drove || parked || partial) { parked = true; if (step) stayUntil = Infinity; saveRoom(); } else inRoom(false);
       return 'stopped';
     };

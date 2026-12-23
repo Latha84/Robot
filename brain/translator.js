@@ -259,7 +259,7 @@
     if (say) B.say(B.vary('gossipStop', TR.GOSSIP_STOP));   // (my ears come back by themselves after I talk; no chat window, so the room's talk stays private)
   };
   // English ears: the robot page passes on talk that wasn't for me
-  B.on('overheard', (text) => { if (gossip && gEars === 'en' && !B.state.has('privateRoom') && String(text || '').trim()) gBatch.push({ text: String(text).trim().slice(0, 400), at: Date.now() }); });
+  B.on('overheard', (text) => { if (gossip && gEars === 'en' && !B.state.has('privateRoom') && String(text || '').trim() && !(B.safety && B.safety.crisisOf(text))) gBatch.push({ text: String(text).trim().slice(0, 400), at: Date.now() }); });
   // Wave 1 (C3): in the daughter's room nothing is collected: the gossip reporter and the translator turn off at once
   // (the helper says so before it goes), and anything not yet sent is dropped.
   B.on('state', (e) => { if (e && e.name === 'privateRoom' && e.on) { gBatch = []; if (gossip) TR.stopGossip(false); if (on) TR.stop(false); } });

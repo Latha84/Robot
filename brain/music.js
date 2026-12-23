@@ -210,11 +210,17 @@
   }
   M._beat = (s) => onBeat(s == null ? 1 : s);         // tests: one beat
   // Dancing moves the car: only in owner mode, or when she said "let them drive" (owner.js). Never on a table (Wave 1).
-  M.danceAllowed = () => !B.owner || !B.owner.active() || B.owner.mode() === 'owner' || B.owner.letDrive();
+  // (v14.6, polish #7: in friends mode SHE may: her face fresh and in front, as the owner gate's drive rule; a dance she
+  //  started goes on to its end even if she steps out of view)
+  const herHere = () => !!(B.owner && B.owner.present && B.owner.present(true));
+  let herDance = false;
+  M.danceAllowed = () => !B.owner || !B.owner.active() || B.owner.mode() === 'owner' || B.owner.letDrive() || herHere() || (dancing && herDance);
   M.onTable = () => !!(B.sensors && B.sensors.table && B.sensors.table());
   let freeTimer = null;
   M.dance = (on, ms) => {
+    if (on && !dancing) herDance = herHere();
     dancing = !!on && B.car.available() && B.setting('carDance', true) && M.danceAllowed() && !M.onTable();
+    if (!dancing) herDance = false;
     danceUntil = B.now() + (ms || 2 * 60000);
     if (dancing) { danceNet = 0; danceTurn = 0; danceStep = 0; }
     B.state.set('dancing', dancing);

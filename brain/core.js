@@ -137,6 +137,19 @@
   // Open my ears for a short chat right now (after a greeting clip, a game question, ...).
   B.listenSoon = () => { try { if (B.host.listenSoon) B.host.listenSoon(); } catch (e) { /* ignore */ } };
   B.caption = (text) => { try { if (B.host.showCaption) B.host.showCaption(text); } catch (e) { /* ignore */ } };
+  // v14.6: how the phone's VOICE says some words (the iPhone said "Bujji" as "Budgie"). Speech only: the page calls
+  // Brain.respell(text) just before speechSynthesis gets it; the captions, the screen, the logs and her recorded clips
+  // keep the real spelling. One pair per word, [the spelling, how to say it]: whole words, any case, and "Bujji's"
+  // becomes "Boo-jee's". To add a word: one more pair here, or B.addRespell('Siobhan', 'Shiv-awn').
+  B.RESPELL = [['Bujji', 'Boo-jee']];
+  const respellRes = new Map();
+  const respellRe = (w) => { if (!respellRes.has(w)) respellRes.set(w, new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'gi')); return respellRes.get(w); };
+  B.addRespell = (word, sayAs) => { word = String(word || '').trim(); sayAs = String(sayAs || '').trim(); if (!word || !sayAs) return false; B.RESPELL = B.RESPELL.filter((p) => p[0].toLowerCase() !== word.toLowerCase()).concat([[word, sayAs]]); return true; };
+  B.respell = (text) => {
+    let s = String(text == null ? '' : text);
+    try { B.RESPELL.forEach((p) => { if (p && p[0] && p[1]) s = s.replace(respellRe(p[0]), p[1]); }); } catch (e) { /* the real text then */ }
+    return s;
+  };
 
   /* ---------- spoken commands handled right here (no Claude, instant, free) ---------- */
   const intents = [];
@@ -144,18 +157,97 @@
   B.intent = (def) => { intents.push(def); intents.sort((a, b) => (b.priority || 0) - (a.priority || 0)); return def; };
   B.intents = () => intents.map((i) => i.name);
   // The robot page calls this with each phrase it heard. Returns true if a brain module handled it.
-  // "Bujji" is the name (with "Robot" as a quiet backup). Ways a recognizer may write it: buji, bujjy, budji, budgie, booji, boogie.
-  B.NAME_WORDS = 'bujji|buji|bujjy|bujjie|budji|budgie|booji|bujee|boogie|bougie|robot|robo';
-  const WAKE_N = new RegExp('^(?:(?:hey|hi|hello|ok|okay|oh) )?(?:' + B.NAME_WORDS + '|బుజ్జి|புஜ்ஜி)(?: |$)');
-  const WAKE_RAW = new RegExp('^\\W*(?:(?:hey|hi|hello|ok|okay|oh)\\W+)?(?:(?:' + B.NAME_WORDS + ')\\b|బుజ్జి|புஜ்ஜி)[\\s,.!?]*', 'i');
-  B.stripName = (raw) => String(raw || '').replace(WAKE_RAW, '').trim();
+  /* ---------- my name (v14.6): one setting, 'robotName', "Max" by default (owner only, in owner.js) ---------- */
+  // In the code, "Bujji" in a line means MY NAME: the robot page swaps it for the name just before the phone's voice
+  // and the screen get it (B.named), so every line, a lab's too, says the name she picked. Hearing: the name (and the
+  // ways the iPhone writes it) is heard as the same name word ("bujji") the commands already know (B.hearName).
+  // "Bujji" itself still wakes me for a while (her habit); "Robot" is a quiet backup. ("Budgie" is not a wake word any more.)
+  B.NAME_DEFAULT = 'Max';
+  B.NAME_VARIANTS = { max: ['maxx', 'macs', 'macks'] };       // how the iPhone may write it (lowercase, no apostrophes)
+  B.NAME_NATIVE = { max: { te: '\u0C2E\u0C4D\u0C2F\u0C3E\u0C15\u0C4D\u0C38\u0C4D', ta: '\u0BAE\u0BC7\u0B95\u0BCD\u0BB8\u0BCD' } };   // మ్యాక్స్ மேக்ஸ்
+  // never a wake word right before these ("max volume", "max speed", "max it out")
+  B.NAME_NOT_BEFORE = 'volume|speed|power|level|brightness|out|it|size|mode|setting|settings|limit|amount|points|score|temperature|temp|heat|loud|loudness|sound|bass|range|players|capacity|length|height|weight|price|load|value|number';
+  B.name = () => {
+    let v = '';
+    try { v = String(B.setting('robotName', '') || ''); } catch (e) { v = ''; }
+    v = v.replace(/[^\p{L}\p{M}\p{N} '\-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 20);
+    return v || B.NAME_DEFAULT;
+  };
+  const esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  B.nameForms = () => { const k = B.norm(B.name()); if (!k || k === 'bujji') return []; return [k].concat(B.NAME_VARIANTS[k] || []); };
+  B.nameIn = (code) => { const k = B.norm(B.name()), n = B.NAME_NATIVE[k]; return (n && n[code]) || B.name(); };
+  // a line -> the same line with my name ("Bujji" any case, "Bujji's"; the Tamil and Telugu spellings too)
+  B.named = (text) => {
+    let s = String(text == null ? '' : text);
+    const nm = B.name();
+    if (nm === 'Bujji') return s;
+    s = s.replace(/\bBujji\b/gi, (m) => (m === m.toUpperCase() && m !== m.toLowerCase() ? nm.toUpperCase() : nm))
+      .replace(/\u0C2C\u0C41\u0C1C\u0C4D\u0C1C\u0C3F/g, B.nameIn('te')).replace(/\u0BAA\u0BC1\u0B9C\u0BCD\u0B9C\u0BBF/g, B.nameIn('ta'));
+    if (nm !== B.NAME_DEFAULT) s = s.replace(/\bMax\b/g, nm);     // her own lines written with the default name follow a new one
+    return s;
+  };
+  // Show the name on the page: text on the screen that says "Bujji" says the name (the page turns this on; an element
+  // with data-keep-name keeps its words, for the one hint that names the old wake word).
+  B.nameWatch = (root) => {
+    if (!root || B.nameWatch.on) return;
+    B.nameWatch.on = true;
+    const fix = (node) => {
+      if (node.nodeType === 3) { const par = node.parentNode; if (par && par.closest && par.closest('[data-keep-name]')) return; if (/Bujji|\u0C2C\u0C41\u0C1C\u0C4D\u0C1C\u0C3F|\u0BAA\u0BC1\u0B9C\u0BCD\u0B9C\u0BBF/.test(node.nodeValue)) { const v = B.named(node.nodeValue); if (v !== node.nodeValue) { node.__nameOrig = node.nodeValue; node.nodeValue = v; } } return; }
+      if (node.nodeType !== 1 || /^(?:SCRIPT|STYLE|TEXTAREA)$/.test(node.nodeName) || (node.hasAttribute && node.hasAttribute('data-keep-name'))) return;
+      ['placeholder', 'title', 'aria-label'].forEach((a) => { const v = node.getAttribute && node.getAttribute(a); if (v && /Bujji/.test(v)) node.setAttribute(a, B.named(v)); });
+      for (let c = node.firstChild; c; c = c.nextSibling) fix(c);
+    };
+    fix(root);
+    // her new name: the words already on the screen change too
+    B.nameWatch.again = () => { const walk = (n) => { if (n.nodeType === 3) { if (n.__nameOrig) { const v = B.named(n.__nameOrig); if (v !== n.nodeValue) n.nodeValue = v; } return; } for (let c = n.firstChild; c; c = c.nextSibling) walk(c); }; walk(root); };
+    try { new MutationObserver((list) => list.forEach((m) => { if (m.type === 'characterData') fix(m.target); else m.addedNodes.forEach(fix); })).observe(root, { childList: true, subtree: true, characterData: true }); } catch (e) { /* no observer: the first pass only */ }
+  };
+  B.NAME_WORDS = 'bujji|buji|bujjy|bujjie|budji|booji|bujee|boogie|bougie|robot|robo';
+  const WAKE_N = new RegExp('^(?:(?:hey|hi|hello|ok|okay|oh) )?(?:' + B.NAME_WORDS + '|\u0C2C\u0C41\u0C1C\u0C4D\u0C1C\u0C3F|\u0BAA\u0BC1\u0B9C\u0BCD\u0B9C\u0BBF)(?: |$)');
+  // the name as written in raw words: "Max", "Maxx", "Macs", "Mack's"
+  const rawForm = (f) => esc(f).replace(/ /g, '\\W+').replace(/([a-z])s$/, "$1['\u2019]?s");
+  let wakeCache = { name: null };
+  const wakeRes = () => {
+    const nm = B.name();
+    if (wakeCache.name === nm) return wakeCache;
+    const forms = B.nameForms().map(rawForm), NB = "(?![ ]+(?:" + B.NAME_NOT_BEFORE + ")\\b)";
+    const F = forms.length ? '(?:' + forms.join('|') + ')' : '';
+    const k = B.norm(nm), nat = B.NAME_NATIVE[k] ? '|' + B.NAME_NATIVE[k].te + '|' + B.NAME_NATIVE[k].ta : '';
+    // the page's wake rule: Bujji (anywhere, as before), the unsure ones and MY NAME only at the start (or after "hey" /
+    // "okay", or alone), never inside a word ("Maxwell", "maximum") or before "volume" and the like
+    const wake = '(?:\\b(?:hey |hi |hello |ok |okay )?(?:bujji|buji|bujjy|bujjie|budji|robot|robo)\\b' +
+      '|^\\W*(?:(?:hey|hi|hello|ok|okay|oh)\\W+)?(?:booji|bujee|boogie|bougie)\\b' +
+      (F ? '|^\\W*(?:(?:hey|hi|hello|ok|okay|oh)\\W+)?' + F + '\\b' + NB + '|\\b(?:hey|ok|okay)\\W+' + F + '\\b' + NB : '') +
+      '|\u0C2C\u0C41\u0C1C\u0C4D\u0C1C\u0C3F|\u0BAA\u0BC1\u0B9C\u0BCD\u0B9C\u0BBF|\u0BB0\u0BCB\u0BAA\u0BCB|\u0BB0\u0BCB\u0BAA\u0BBE\u0B9F\u0BCD|\u0C30\u0C4B\u0C2C\u0C4B|\u0C30\u0C4B\u0C2C\u0C4B\u0C1F\u0C4D' + nat + ')[\\s,.!?]*';
+    const strip = '^\\W*(?:(?:hey|hi|hello|ok|okay|oh)\\W+)?(?:(?:' + B.NAME_WORDS + ')\\b' + (F ? '|' + F + '\\b' + NB : '') + '|\u0C2C\u0C41\u0C1C\u0C4D\u0C1C\u0C3F|\u0BAA\u0BC1\u0B9C\u0BCD\u0B9C\u0BBF' + nat + ')[\\s,.!?]*';
+    // heard words (after B.norm): my name at the start, after "hey"/"ok", before "says", or at the end ("thank you max")
+    const nf = B.nameForms().map(esc), N = nf.length ? '(?:' + nf.join('|') + ')' : '';
+    wakeCache = { name: nm, wake: new RegExp(wake, 'i'), strip: new RegExp(strip, 'i'), N: N,
+      hStart: N ? new RegExp('^((?:(?:hey|hi|hello|ok|okay|oh) )?)' + N + '(?= |$)(?! (?:' + B.NAME_NOT_BEFORE + ')\\b)') : null,
+      hHey: N ? new RegExp('\\b(hey|hi|hello|ok|okay) ' + N + '\\b(?! (?:' + B.NAME_NOT_BEFORE + ')\\b)', 'g') : null,
+      hSays: N ? new RegExp('\\b' + N + ' says\\b', 'g') : null,
+      hEnd: N ? new RegExp('^(.*\\S) ' + N + '$') : null };
+    return wakeCache;
+  };
+  B.wakeRe = () => wakeRes().wake;                       // the robot page's "is this for me?" rule
+  const NOT_AFTER_END = /\b(?:the|to|at|on|full|of|a|an|is|my|your|his|her|their|our|with|for|and|or|so|set|up|down|maximum|minimum|than)$/;
+  B.hearName = (n) => {
+    const w = wakeRes();
+    if (!w.N || !n) return n;
+    n = n.replace(w.hStart, '$1bujji').replace(w.hHey, '$1 bujji').replace(w.hSays, 'bujji says');
+    const m = w.hEnd.exec(n);
+    if (m && !NOT_AFTER_END.test(m[1])) n = m[1] + ' bujji';
+    return n;
+  };
+  B.hearNorm = (s) => B.hearName(B.norm(s));
+  B.stripName = (raw) => String(raw || '').replace(wakeRes().strip, '').trim();
   // With open ears (cooking, a video, a race) words without "Bujji" may only do these short controls:
   const OPEN_OK = /^(?:music: (?:pause|resume|stop|next|louder|quieter|volume n)|video: (?:bigger|smaller|back to face)|kitchen: (?:next|back|repeat|ingredients|timer|step n|done)|referee: done|stop everything|screen: close)$/;
   B.handleHeard = (text, ctx) => {
     ctx = ctx || {};
     let raw = String(text || '').trim();
     if (!raw) return false;
-    let n = B.norm(raw);
+    let n = B.hearNorm(raw);
     if (WAKE_N.test(n)) { n = n.replace(WAKE_N, '').trim(); raw = B.stripName(raw) || raw; }
     if (!n) return false;
     B.emit('heard', { text: raw, norm: n, interim: !!ctx.interim });
@@ -181,7 +273,7 @@
   B.whichIntent = (text, ctx) => {
     ctx = ctx || {};
     const raw = B.stripName(String(text || '').trim()) || String(text || '').trim();
-    let n = B.norm(String(text || ''));
+    let n = B.hearNorm(String(text || ''));
     if (WAKE_N.test(n)) n = n.replace(WAKE_N, '').trim();
     if (!n) return '';
     for (const it of intents) {
@@ -232,12 +324,12 @@
   B.STOP_ANY = new RegExp('\\b(?:' + B.STOP_EN + '|' + B.STOP_ROMAN + ')\\b|(?:' + B.STOP_NATIVE + ')', 'i');
   // the whole phrase is a stop ("stop", "Bujji, stop now", "aapu", "நிறுத்து", "please stop it")
   const ONLY_STOP = new RegExp('^(?:hey |ok |okay |oh )?(?:robot |robo )?(?:please )?(?:' + B.STOP_EN + '|' + B.STOP_ROMAN + '|' + B.STOP_NATIVE + ')(?: (?:it|now|please|robot|robo|bujji|buji|everything|all|right now|aapu|stop))*$');
-  B.isOnlyStop = (n) => ONLY_STOP.test(B.norm(n));
+  B.isOnlyStop = (n) => ONLY_STOP.test(B.hearNorm(n).replace(WAKE_N, '').trim());   // v14.6: "Max, stop" too
   // "wait" on its own is a pause (the helper's "later", a quiz), not a STOP, when a skill says so (Wave 1, I7).
   // While the car is moving the robot page still treats "wait" as a stop, to be safe.
   const softWaits = [];
   B.wantSoftWait = (fn) => softWaits.push(fn);
-  B.softWait = (text) => /^(?:hey |ok |okay )?(?:robot |robo |bujji |buji )?(?:please )?(?:wait|wait a (?:minute|sec|second|bit)|one minute|one sec|hold on|just a minute|wait please)(?: please| bujji)?$/.test(B.norm(text)) && softWaits.some((fn) => { try { return !!fn(); } catch (e) { return false; } });
+  B.softWait = (text) => /^(?:hey |ok |okay )?(?:robot |robo |bujji |buji )?(?:please )?(?:wait|wait a (?:minute|sec|second|bit)|one minute|one sec|hold on|just a minute|wait please)(?: please| bujji)?$/.test(B.hearNorm(text)) && softWaits.some((fn) => { try { return !!fn(); } catch (e) { return false; } });
   // With a moving skill on (following, a route, a dance, a car game), a plain "stop" works without "Bujji" (I1).
   // A plain "stop" / "wait" / "quiet" stops every brain skill (the robot page stops the car itself first).
   B.intent({
@@ -254,6 +346,14 @@
     name: 'stop: idle', priority: 1,
     match: (n) => (ONLY_STOP.test(n) && !(B.referee && B.referee.on() && /\bfreeze\b/.test(n)) ? true : null),
     run: () => { B.stopAll('stop word'); return B.say("Okay, I'm stopped."); }
+  });
+  // v14.6: "stop the game" when no game is on (the race ended by itself) is mine too, never Claude's. A running game's
+  // own "stop the game" has a higher priority and wins.
+  B.NO_GAME = /^(?:hey |ok |okay |oh )?(?:robot |robo )?(?:please )?(?:stop|end|quit|finish|cancel) (?:the |this |our |that )?(?:game|games|race|math race|quiz|round|match)(?: (?:please|now|bujji|robot|robo))*$/;
+  B.intent({
+    name: 'stop: no game', priority: 1,
+    match: (n) => (B.NO_GAME.test(n) ? true : null),
+    run: () => B.say(B.vary('noGame', ['Okay! No game is on right now.', 'Okay! The game is already over.']))
   });
   B.on('stop-all', (e) => {                        // every registered skill ends on a person's stop
     const reason = (e && e.reason) || '';
@@ -425,7 +525,8 @@
   B.celebrateAllowed = () => {
     if (!B.car.available() || !B.setting('carDance', true) || B.state.has('dancing')) return false;
     const O = B.owner;
-    if (O && O.active && O.active() && !(O.mode() === 'owner' || O.letDrive())) return false;
+    // (v14.6, polish #7: in friends mode SHE may still celebrate: her face fresh and in front, as the owner gate's drive rule)
+    if (O && O.active && O.active() && !(O.mode() === 'owner' || O.letDrive() || (O.present && O.present(true)))) return false;
     if (B.sensors && B.sensors.table && B.sensors.table()) return false;
     return true;
   };
@@ -491,6 +592,46 @@
   const unlocks = [];
   B.onUnlock = (fn) => unlocks.push(fn);
   B.unlock = () => { unlocks.forEach((fn) => { try { fn(); } catch (e) { B.log('unlock step failed: ' + e.message); } }); B.emit('unlocked'); };
+
+  /* ---------- quiet: one question before I speak on my own (v14.6) ---------- */
+  // The shared quiet service (roles-lab/services svc-quiet: a call, a movie, focus, night, her room) answers when it is
+  // loaded. Without it, a small built-in version knows the night hours (the 'heartQuietHours' setting, 22:00-07:00),
+  // "good night" (quiet until the morning) and her room. Kinds: 'reminder', 'greeting', 'idle', 'event', 'answer',
+  // 'stop' and 'safety' (always speak). -> {how: 'speak' | 'soft' | 'caption' | 'wait' | 'drop', why}
+  const QRULES = { night: { reminder: 'soft', event: 'wait', greeting: 'drop', idle: 'drop' }, room: { reminder: 'wait', event: 'wait', greeting: 'drop', idle: 'drop' } };
+  const QRANK = { speak: 0, soft: 1, caption: 2, wait: 3, drop: 4 };
+  const toMin = (s) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || '').trim()); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  B.quiet = {
+    hours: () => { const m = /^\s*(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})\s*$/.exec(String(B.setting('heartQuietHours', '22:00-07:00') || '')); return m ? [toMin(m[1]), toMin(m[2])] : null; },
+    isNight: (d) => {
+      const h = B.quiet.hours(); if (!h || h[0] == null || h[1] == null || h[0] === h[1]) return false;
+      d = d || B.clock(); const t = d.getHours() * 60 + d.getMinutes();
+      return h[0] < h[1] ? t >= h[0] && t < h[1] : t >= h[0] || t < h[1];
+    },
+    // "good night": quiet until the end of the night hours (7:00 AM by default), even if it is only 9 PM
+    goodNight: () => {
+      const h = B.quiet.hours(), d = B.clock(), end = new Date(d.getTime());
+      end.setHours(Math.floor(((h && h[1]) || 420) / 60), ((h && h[1]) || 420) % 60, 0, 0);
+      if (end.getTime() <= d.getTime()) end.setDate(end.getDate() + 1);
+      B.store.set('nightQuietUntil', end.getTime());
+      B.emit('quiet', { on: true, reasons: ['night'] });
+      return end.getTime();
+    },
+    nightOn: () => B.quiet.isNight() || B.clock().getTime() < (Number(B.store.get('nightQuietUntil', 0)) || 0),
+    // opts.roomOk: something she set up in her room herself (a timer she said there), so her room does not hold it
+    allows: (kind, opts) => {
+      if (kind === 'stop' || kind === 'safety') return { how: 'speak', why: '' };
+      const roomOk = !!(opts && opts.roomOk);
+      let best = { how: 'speak', why: '' };
+      const take = (r) => { if (r && QRANK[r.how] > QRANK[best.how]) best = { how: r.how, why: r.why || '' }; };
+      try {
+        if (B.svc && B.svc.quiet && B.svc.quiet.allows) { const r = B.svc.quiet.allows(kind); if (!(roomOk && r && /room/.test(String(r.why || '')))) take(r); }
+      } catch (e) { /* the built-in rules below */ }
+      if (B.quiet.nightOn()) take({ how: QRULES.night[kind] || 'speak', why: 'night' });
+      if (B.state.has('privateRoom') && !roomOk) take({ how: QRULES.room[kind] || 'speak', why: 'room' });
+      return best;
+    }
+  };
 
   /* ---------- stop everything (a stop word, a tap while busy, a wall, a lift) ---------- */
   B.stopAll = (reason) => {

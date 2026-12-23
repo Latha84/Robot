@@ -165,7 +165,7 @@
   /* ---------- who is in front of me (every face look feeds this) ---------- */
   let ownerAt = -1e12, ownerMainAt = -1e12, phraseUntil = 0, lastOwnerSeenEmit = -1e12, lookBusy = false, lastLookAt = -1e12, lookMs = 0;
   const seen = {};                               // name -> last seen (memory only)
-  let mainName = '', mainStreak = 0, setByLook = '';
+  let mainName = '', mainStreak = 0, setByLook = '', lastLook = { list: [], at: -1e12 };
   O.seenAt = (name) => seen[String(name || '').toLowerCase()] || null;
   O.forgetPresence = () => { ownerAt = -1e12; ownerMainAt = -1e12; phraseUntil = 0; pending = null; };   // (tests; also "she left")
   O.present = (forDrive) => B.now() - (forDrive ? ownerMainAt : ownerAt) <= O.seenMs() || B.now() < phraseUntil;
@@ -176,7 +176,11 @@
     list.forEach((f) => { if (f.name) seen[f.name.toLowerCase()] = t; });
     const main = mainOf(list);
     if (list.some((f) => isOwner(f.name))) { ownerAt = t; if (t - lastOwnerSeenEmit > 30000) { lastOwnerSeenEmit = t; B.emit('owner-seen', { at: t }); } }
+    // v14.6 (polish #1): the latest look wins: faces in front of me and none of them hers = she has left (no 8-second
+    // grace for a guest standing there). A look with nobody in it changes nothing (she may be just out of frame).
+    else if (list.length) { ownerAt = -1e12; ownerMainAt = -1e12; }
     if (main && isOwner(main.name)) ownerMainAt = t;
+    lastLook = { list: list.slice(), at: t };
     // the person I'm talking with (their language): the main face, if two looks agree
     const mn = main ? main.name || '?' : '';
     mainStreak = mn && mn === mainName ? mainStreak + 1 : 1; mainName = mn;
@@ -231,7 +235,7 @@
   setInterval(() => { try { O.watchTick(); } catch (e) { /* ignore */ } }, 1000);
 
   /* ---------- what kind of command is this? ---------- */
-  const ALWAYS = new Set(['stop everything', 'stop: idle', 'name for tonight', 'game: quiz answer', 'riddle answer', 'rps pick', 'referee: done', 'timer: okay', 'music: stop', 'music: stop dancing',
+  const ALWAYS = new Set(['stop everything', 'stop: idle', 'stop: no game', 'greet: good morning', 'name for tonight', 'game: quiz answer', 'riddle answer', 'rps pick', 'referee: done', 'timer: okay', 'music: stop', 'music: stop dancing',
     'see: stop following', 'game: stop', 'gossip: off', 'translator: off', 'referee: stop game', 'tutor: stop', 'game: race finish', 'screen: close', 'praise', 'loyal to Latha',
     'kid: answer', 'kid: private room', 'owner: who is boss', 'table: on', 'music: pause', 'music: resume', 'music: next', 'music: louder', 'music: quieter', 'music: volume n',
     'video: bigger', 'video: smaller', 'video: back to face', 'kitchen: next', 'kitchen: back', 'kitchen: repeat', 'kitchen: ingredients', 'kitchen: timer', 'kitchen: step n', 'kitchen: done',
@@ -328,7 +332,9 @@
       if (a.why === 'phrase') { phraseUntil = B.now() + O.PHRASE_MS; ownerAt = Math.max(ownerAt, B.now() - 1); B.emit('owner-seen', { at: B.now(), by: 'phrase' }); if (B.eyes) B.eyes.mood('love', 1400); B.caption(''); return sayL('phraseOk', 'en'); }
       if (a.why === 'private') { if (B.eyes) B.eyes.mood('wink', 900); return sayL('privateNo', 'en'); }
       if (a.why === 'picture') { if (B.eyes) B.eyes.mood('wink', 900); B.emit('owner-refused', { why: 'picture', who: '' }); return sayL('noPicture', heardLang()); }
-      const list = await O.look();
+      // (v14.6: if my own look is busy right now, the camera's latest look, a moment old, answers instead, so a guest in
+      //  clear view hears the guest no, not "I can't see you")
+      const list = (await O.look()) || (B.now() - lastLook.at < 6000 ? lastLook.list : null);
       if (O.present(a.kind === 'drive')) { await sayL('seeYou', 'en'); return O.redo(ctx.text); }
       const main = list ? mainOf(list) : null;
       if (main) return refuseFor(a, main);
@@ -354,8 +360,10 @@
     if (!pending) return;
     if (B.now() > pending.until) { pending = null; return; }
     const p = pending;
-    // Wave 1 (M9): a DRIVE command is never replayed when she walks in (it may have been a guest's): she says it again
-    if (O.present(p.kind === 'drive') && list.some((f) => isOwner(f.name))) { pending = null; if (p.kind === 'drive') sayL('seeYouRepeat', 'en'); else sayL('seeYou', 'en').then(() => O.redo(p.text)); return; }
+    // Wave 1 (M9): a DRIVE command is never replayed when she walks in (it may have been a guest's): she says it again.
+    // v14.6 (polish #2): the same for her settings, pictures and private things (admin, picture): only a plain
+    // command is replayed; anything else, she says again herself.
+    if (O.present(p.kind === 'drive') && list.some((f) => isOwner(f.name))) { pending = null; if (p.kind !== 'normal') sayL('seeYouRepeat', 'en'); else sayL('seeYou', 'en').then(() => O.redo(p.text)); return; }
     if (main && !isOwner(main.name) && ++p.others >= 2) refuseFor(p, main);   // two looks: someone else is there
   }
   O.pending = () => (pending && B.now() <= pending.until ? Object.assign({}, pending) : null);
@@ -423,6 +431,29 @@
   };
 
   /* ---------- settings ---------- */
+  // v14.6: my name (one setting, 'robotName', "Max" by default): only she may change it (the same lock as owner mode)
+  B.settingsSection('My name', (outer) => {
+    const ui = B.ui;
+    const box = ui.el('div');
+    outer.appendChild(box);
+    const draw = () => {
+      box.textContent = '';
+      const h = ui.hint('My name is ' + B.name() + '. Say "' + B.name() + '", then your question. ("Bujji" still works for a while.)'); h.setAttribute('data-keep-name', '1'); box.appendChild(h);
+      if (O.lockedView(box, 'my name', draw)) return;
+      const inp = ui.el('input', { type: 'text', autocomplete: 'off', maxlength: '20', placeholder: B.NAME_DEFAULT });
+      inp.value = B.name();
+      const msg = ui.hint('');
+      box.appendChild(ui.el('label', { text: 'My name (an easy one for the phone to hear)' })); box.appendChild(inp);
+      box.appendChild(ui.row([ui.button('Save name', () => {
+        const v = String(inp.value || '').replace(/[^\p{L}\p{M}\p{N} '\-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 20);
+        B.setSetting('robotName', v && v !== B.NAME_DEFAULT ? v : '');
+        B.emit('name-changed', { name: B.name() });
+        draw();
+      }), ui.button('Back to ' + B.NAME_DEFAULT, () => { B.setSetting('robotName', ''); B.emit('name-changed', { name: B.name() }); draw(); })]));
+      box.appendChild(msg);
+    };
+    draw();
+  }, 11);
   B.settingsSection('Owner mode (just for fun)', (box) => {
     const ui = B.ui;
     box.appendChild(ui.hint('Owner mode: I obey only you, when I can see your face. "Bujji, these are my friends, talk to them" = friends mode. "Bujji, that\'s enough" = owner mode again. Driving stays yours until you say "let them drive" (for 2 hours at most). Anyone can always say STOP. I can\'t tell voices apart: while your face is in view, I trust the voice I hear.'));

@@ -16,9 +16,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Bujji">
+<meta name="apple-mobile-web-app-title" content="Max">
 <meta name="theme-color" content="#070b18">
-<title>Bujji</title>
+<title>Max</title>
 <link rel="preconnect" href="https://api.anthropic.com" crossorigin>
 <style>
   :root {
@@ -359,6 +359,16 @@
       </select>
       <div class="hint">If I start answering before you finish, pick Long. If I feel slow, pick Short.</div>
 
+      <label for="fSleep">Fall asleep after</label>
+      <select id="fSleep">
+        <option value="2">2 minutes with nobody around</option>
+        <option value="5">5 minutes</option>
+        <option value="10">10 minutes</option>
+        <option value="30">30 minutes</option>
+        <option value="0">Never</option>
+      </select>
+      <div class="hint">Words I hear, a tap, a face or movement in front of my camera keep me awake.</div>
+
       <label class="check"><input type="checkbox" id="fHands"> Listen by myself after I greet someone or answer (no tap)</label>
       <label class="check"><input type="checkbox" id="fBeep"> Beep when it's your turn to talk</label>
       <label class="check"><input type="checkbox" id="fStatus"> Show what I'm doing at the top of the screen</label>
@@ -433,33 +443,36 @@
   </div>
 
 <!-- v14: the robot's brain (extra skills). Plain scripts, saved on this phone only; no names, faces or keys in them. -->
-<script src="brain/core.js?v=14.5"></script>
-<script src="brain/libs.js?v=14.5"></script>
-<script src="brain/eyes.js?v=14.5"></script>
-<script src="brain/talk.js?v=14.5"></script>
-<script src="brain/lang.js?v=14.5"></script>
-<script src="brain/bargein.js?v=14.5"></script>
-<script src="brain/sensors.js?v=14.5"></script>
-<script src="brain/music.js?v=14.5"></script>
-<script src="brain/vision.js?v=14.5"></script>
-<script src="brain/faces.js?v=14.5"></script>
-<script src="brain/modes.js?v=14.5"></script>
-<script src="brain/memory.js?v=14.5"></script>
-<script src="brain/translator.js?v=14.5"></script>
-<script src="brain/quick.js?v=14.5"></script>
-<script src="brain/helpers.js?v=14.5"></script>
-<script src="brain/kitchen.js?v=14.5"></script>
-<script src="brain/maps.js?v=14.5"></script>
-<script src="brain/tutor.js?v=14.5"></script>
-<script src="brain/referee.js?v=14.5"></script>
-<script src="brain/owner.js?v=14.5"></script>
-<script src="brain/routes.js?v=14.5"></script>
-<script src="brain/kidhelper.js?v=14.5"></script>
-<script src="brain/photo.js?v=14.5"></script>
-<script src="brain/funpack.js?v=14.5"></script>
-<script src="brain/looks/looks-list.js?v=14.5"></script>
-<script src="brain/looks/looks-match.js?v=14.5"></script>
-<script src="brain/looks/looks.js?v=14.5"></script>
+<script src="brain/core.js?v=14.6"></script>
+<script src="brain/libs.js?v=14.6"></script>
+<script src="brain/eyes.js?v=14.6"></script>
+<script src="brain/talk.js?v=14.6"></script>
+<script src="brain/lang.js?v=14.6"></script>
+<script src="brain/bargein.js?v=14.6"></script>
+<script src="brain/sensors.js?v=14.6"></script>
+<script src="brain/music.js?v=14.6"></script>
+<script src="brain/vision.js?v=14.6"></script>
+<script src="brain/faces.js?v=14.6"></script>
+<script src="brain/modes.js?v=14.6"></script>
+<script src="brain/memory.js?v=14.6"></script>
+<script src="brain/translator.js?v=14.6"></script>
+<script src="brain/quick.js?v=14.6"></script>
+<script src="brain/helpers.js?v=14.6"></script>
+<script src="brain/kitchen.js?v=14.6"></script>
+<script src="brain/maps.js?v=14.6"></script>
+<script src="brain/tutor.js?v=14.6"></script>
+<script src="brain/referee.js?v=14.6"></script>
+<script src="brain/owner.js?v=14.6"></script>
+<script src="brain/routes.js?v=14.6"></script>
+<script src="brain/kidhelper.js?v=14.6"></script>
+<script src="brain/photo.js?v=14.6"></script>
+<script src="brain/funpack.js?v=14.6"></script>
+<script src="brain/safety.js?v=14.6"></script>
+<script src="brain/guard.js?v=14.6"></script>
+<script src="brain/looks/looks-list.js?v=14.6"></script>
+<script src="brain/looks/looks-match.js?v=14.6"></script>
+<script src="brain/looks/looks.js?v=14.6"></script>
+<script src="brain/resume.js?v=14.6"></script>
 <script>
 (() => {
   'use strict';
@@ -486,7 +499,7 @@
     voice: '',
     pitch: 1.0,          // natural, person-like voice (12/21: "respond like the voice call")
     rate: 1.05,
-    voiceStyle: 5,       // 5 = natural voice (12/21; bumped so phones that saved the deep robot voice switch too)
+    voiceStyle: 6,       // 6 = a male voice (v14.6, her pick; bumped once so a phone that saved the old voice switches; a voice she picks later stays)
     sensitivity: 5,
     rest: 20,
     preview: false,
@@ -502,6 +515,7 @@
     people: '',          // "Name - friendly notes", one per line (stays on this phone; sent to Claude only when talking)
     carRelay: '',        // v13: the relay address, like wss://robot-relay.NAME.workers.dev (the car key is kept separately)
     carSpeed: 'slow',    // v13: top speed for the wheels: slow / normal / fast
+    sleepAfterMin: 10,   // v14.6: fall asleep after 2 / 5 / 10 / 30 minutes with nobody around (0 = never)
     carVoice: true       // v13: drive when someone asks out loud
   };
   let S = Object.assign({}, DEFAULTS);
@@ -542,6 +556,13 @@
   /* ---------- Page parts ---------- */
   const face = $('face'), caption = $('caption'), video = $('cam'), dot = $('dot');
   const eyeL = $('eyeL'), eyeR = $('eyeR'), talk = $('talk'), zzz = $('zzz');
+  // v14.6: my name ("Max" by default; her owner-only setting): the screen, the tab and the home-screen name say it
+  const robotName = () => (window.Brain && Brain.name ? Brain.name() : 'Max');
+  const named = (t) => (window.Brain && Brain.named ? Brain.named(t) : String(t));
+  const showName = () => { document.title = robotName(); const m = document.querySelector('meta[name="apple-mobile-web-app-title"]'); if (m) m.setAttribute('content', robotName()); };
+  if (window.Brain && Brain.nameWatch) Brain.nameWatch(document.body);
+  showName();
+  if (window.Brain && Brain.on) Brain.on('name-changed', () => { showName(); if (Brain.nameWatch.again) Brain.nameWatch.again(); });
 
   /* ---------- Robot state ---------- */
   let mode = 'start';                       // start | awake | sleepy
@@ -549,7 +570,14 @@
   let lookX = 0, lookY = 0, targetX = 0, targetY = 0;
   let nextWander = 0, nextBlink = now() + 2500, blinkStart = -1, popAt = -1;
   let lastMotionAt = now(), lastGreetAt = -1e9, lastLine = '';
-  const SLEEP_AFTER_MS = 2 * 60 * 1000;     // doze off after 2 minutes with nobody around
+  // v14.6: "Fall asleep after" (her setting: 2, 5, 10 or 30 minutes, or never; 10 by default). Camera motion, any words
+  // I hear, any tap and any face I see count as someone around (noteActive).
+  const SLEEP_CHOICES = [2, 5, 10, 30, 0];
+  const sleepMin = () => { const v = S.sleepAfterMin, m = v == null || v === '' ? 10 : Number(v); return SLEEP_CHOICES.indexOf(m) >= 0 ? m : 10; };
+  const sleepAfterMs = () => (sleepMin() === 0 ? Infinity : sleepMin() * 60 * 1000);
+  const noteActive = () => { lastMotionAt = now(); };
+  document.addEventListener('pointerdown', () => noteActive(), true);                 // any tap, anywhere on the page
+  if (window.Brain && Brain.on) Brain.on('people-seen', (e) => { if (e && e.count) noteActive(); });   // a face I see
 
   const setHappy = (on) => { happy = on; face.classList.toggle('happy', on); };
   // v14: no pop-ups (her rule). A button that needs a yes asks "Tap again..." on itself for 4 seconds.
@@ -578,7 +606,7 @@
   let captionTimer = null;
   function showCaption(text) {
     clearTimeout(captionTimer);
-    caption.textContent = text;
+    caption.textContent = named(text);   // v14.6: the name she picked
     caption.classList.add('show');
   }
   function hideCaptionSoon() {
@@ -609,6 +637,10 @@
     const best = (list) => list.find((v) => tag(v).indexOf('premium') !== -1) || list.find((v) => tag(v).indexOf('enhanced') !== -1);
     const nice = ['Ava', 'Zoe', 'Evan', 'Nathan', 'Allison', 'Samantha', 'Susan', 'Tom', 'Nicky', 'Aaron', 'Joelle', 'Noelle', 'Microsoft Aria', 'Microsoft Jenny', 'Microsoft Guy', 'Google US English'];
     const byName = (list, name) => list.find((x) => x.name === name || x.name.indexOf(name + ' ') === 0 || x.name.indexOf(name) !== -1);
+    // v14.6: a MALE voice first (her pick: "not a female voice"), the most natural copy of each (Enhanced / Premium)
+    const MALE = ['Evan', 'Nathan', 'Tom', 'Aaron', 'Rishi', 'Microsoft Guy', 'Microsoft Andrew', 'Microsoft Brian', 'Microsoft Christopher', 'Microsoft Eric', 'Microsoft Roger', 'Microsoft Steffan', 'Microsoft Davis', 'Microsoft Tony', 'Microsoft Ryan', 'Microsoft Prabhat', 'Microsoft Ravi', 'Microsoft David', 'Microsoft Mark', 'Google UK English Male', 'Daniel', 'Arthur', 'Oliver', 'Gordon', 'Lee', 'Alex'];
+    const male = (name) => people.filter((x) => x.name === name || x.name.indexOf(name + ' ') === 0);
+    for (const name of MALE) { const l = male(name); if (l.length) return best(l) || l.find((v) => /^en[-_]us$/i.test(v.lang)) || l[0]; }
     const top = best(people.filter((v) => /^en[-_]us$/i.test(v.lang))) || best(people);
     if (top) return top;
     for (const name of nice) {
@@ -621,8 +653,8 @@
 
   let sayToken = 0, speakTimer = null;
   function makeUtterance(text) {
-    const u = new SpeechSynthesisUtterance(text);
     const B = window.Brain;
+    const u = new SpeechSynthesisUtterance(B && B.respell ? B.respell(named(text)) : named(text));   // v14.6: how the phone says Bujji (speech only: the caption keeps the real text)
     const bv = B && B.lang ? B.lang.voiceFor(text) : null;          // v14: a Tamil/Telugu voice for Tamil/Telugu letters
     const v = bv || pickVoice();
     if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = (B && B.lang && B.lang.langTagFor(text)) || 'en-US'; }
@@ -731,6 +763,7 @@
     return line;
   }
   function greet() {
+    if (window.Brain && Brain.quiet && Brain.quiet.allows && Brain.quiet.allows('greeting').how === 'drop') { lastGreetAt = now(); return; }   // v14.6 (polish #9): the welcome asks the quiet rules
     let line = pickLine(toLines(S.greetings));
     if (!line) return;
     if (canTalk() && !brainRest()) {
@@ -839,7 +872,8 @@
   // Always listening: my ears stay on; I answer when someone says "Robot" (or right after I greet or answer).
   const CHAT_MS = 25000;                           // after a chat turn, 25 s with no need to say "Robot" (12/21: more like a real talk)
   let convoUntil = 0, loopTimer = null, loopErrors = 0;
-  const WAKE = /(?:\b(?:hey |hi |hello |ok |okay )?(?:bujji|buji|bujjy|bujjie|budji|robot|robo)\b|^\W*(?:hey |hi |hello |ok |okay )?(?:boogie|budgie|booji|bujee|bougie)\b|బుజ్జి|புஜ்ஜி|ரோபோ|ரோபாட்|రోబో|రోబోట్)[\s,.!?]*/i;   // v14: "Bujji" (and ways a recognizer writes it; the unsure ones only at the start). "Robot" still works.
+  const WAKE0 = /(?:\b(?:hey |hi |hello |ok |okay )?(?:bujji|buji|bujjy|bujjie|budji|robot|robo)\b|^\W*(?:hey |hi |hello |ok |okay )?(?:boogie|budgie|booji|bujee|bougie)\b|బుజ్జి|புஜ்ஜி|ரோபோ|ரோபாட்|రోబో|రోబోట్)[\s,.!?]*/i;   // v14: "Bujji" (and ways a recognizer writes it; the unsure ones only at the start). "Robot" still works.
+  const wakeNow = () => (window.Brain && Brain.wakeRe ? Brain.wakeRe() : WAKE0);   // v14.6: my name she picked (Brain.wakeRe)
   const inWindow = () => now() < convoUntil;
   const alwaysOn = () => S.listen === 'always' && !!SR && canTalk() && !autoBlocked;
   function scheduleLoop(delay) {
@@ -927,7 +961,7 @@
         return;
       }
       if (heard && !(lastPart && lastPart.isFinal) && brainHeard(heard, true)) { quietStop(); scheduleLoop(700); return; }
-      if (heard && (showIt() || WAKE.test(heard))) {
+      if (heard && (showIt() || wakeNow().test(heard))) {
         showCaption('"' + heard + '"');
         dot.classList.remove('ear'); dot.classList.add('listen');
         warmBrain();
@@ -936,7 +970,7 @@
       const last = ev.results[ev.results.length - 1];
       if (heard && last && last.isFinal) { takeWords(); return; }   // the phone says the sentence is complete
       silenceTimer = setTimeout(endTurn, pauseMs());               // a short pause = done talking
-      if (heard && (showIt() || WAKE.test(heard))) {               // perf-lab P04: show "Got it" early; I still wait the full pause
+      if (heard && (showIt() || wakeNow().test(heard))) {               // perf-lab P04: show "Got it" early; I still wait the full pause
         gotItTimer = setTimeout(() => { if (rec === r && listening && heard) { gotIt = true; kickStatus(); } }, Math.round(pauseMs() * 0.45));
       }
     };
@@ -1001,9 +1035,10 @@
     if (!was) return;
     if (window.Brain && Brain.lang && (heard || !autoListen || inWindow())) Brain.lang.noteHeard(heard, lastListenLang);   // v14
     if (heard) {
+      noteActive();                                    // v14.6: any words I hear keep me awake, not only camera motion
       let q = heard;
       if (autoListen && !inWindow()) {                  // outside a chat, I only answer when someone says "Robot"
-        const m = heard.match(WAKE);
+        const m = heard.match(wakeNow());
         if (!m) {
           if (window.Brain && Brain.openEars()) {     // v14: "next step", "pause", "louder", "Done!" with no "Bujji"
             let took = false;
@@ -1015,7 +1050,7 @@
         }
         q = heard.slice(m.index + m[0].length).trim();
       } else {
-        q = heard.replace(WAKE, '').trim() || heard;    // "Robot, what time is it?" -> "what time is it?"
+        q = heard.replace(wakeNow(), '').trim() || heard;    // "Robot, what time is it?" -> "what time is it?"
       }
       lastMotionAt = now();
       if (mode === 'sleepy') wakeUp();
@@ -1109,7 +1144,7 @@
     if (notes) {
       parts.push('Here are notes from Latha about friends and family you may meet. Use a person\'s notes only after they tell you their name, and only to be friendly, like asking how something from their notes is going. Never read the notes out, and never tell one person what the notes say about someone else.\n' + notes);
     }
-    return parts.join(' ');
+    return named(parts.join(' '));   // v14.6: Claude's instructions use the name she picked
   }
   function cleanForSpeech(text, stop) {
     let t = String(text || '')
@@ -1766,6 +1801,7 @@
   const NUMBER_WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, half: 0.5 };
   function parseDrive(raw) {
     let q = ' ' + String(raw).toLowerCase().replace(/[^a-z0-9. ]+/g, ' ') + ' ';
+    if (window.Brain && Brain.hearName) q = ' ' + Brain.hearName(q.trim().replace(/\.+$/, '')) + ' ';   // v14.6: "go forward, Max" (the name is a word I skip)
     q = q.replace(/ (please|can you|could you|will you|would you|now|okay|ok|hey|go ahead and|just|robot|robo|bujji|buji) /g, ' ')
          .replace(/ (please|can you|could you|will you|would you|now|okay|ok|hey|go ahead and|just|robot|robo|bujji|buji) /g, ' ')
          .replace(/\s+/g, ' ').replace(/\.+$/, '').trim();
@@ -2005,7 +2041,7 @@
     if (thinking) return ['think', 'Thinking...'];
     if (window.Brain && Brain.state.has('translating')) return ['listen', 'Translating Tamil'];   // v14 (the red button turns it off)
     if (listening) {
-      const forMe = !autoListen || inWindow() || (!!heard && WAKE.test(heard));
+      const forMe = !autoListen || inWindow() || (!!heard && wakeNow().test(heard));
       if (!forMe) return ['wait', 'Say "Bujji" and your question, or tap me'];
       if (gotIt) return ['think', 'Got it...'];                  // perf-lab P04
       return earsReady ? ['listen', 'Listening. Talk now'] : ['ready', 'Getting ready to listen...'];
@@ -2088,7 +2124,7 @@
     if (mode === 'sleepy' && !covered) zzz.setAttribute('transform', 'translate(0 ' + (-((t / 70) % 24)).toFixed(1) + ')');
 
     const busyEars = listening && (!autoListen || inWindow() || !!heard);   // waiting for "Robot" doesn't keep me awake
-    if (mode === 'awake' && !speaking && !busyEars && !thinking && !askOpen && !settingsOpen && !(window.Brain && Brain.busy()) && t - lastMotionAt > SLEEP_AFTER_MS) setMode('sleepy');
+    if (mode === 'awake' && !speaking && !busyEars && !thinking && !askOpen && !settingsOpen && !(window.Brain && Brain.busy()) && t - lastMotionAt > sleepAfterMs()) setMode('sleepy');
 
     requestAnimationFrame(frame);
   }
@@ -2188,7 +2224,7 @@
     greet: $('fGreet'), tap: $('fTap'), voice: $('fVoice'), pitch: $('fPitch'),
     rate: $('fRate'), sens: $('fSens'), rest: $('fRest'), preview: $('fPreview'),
     daily: $('fDaily'), people: $('fPeople'), listen: $('fListen'), hands: $('fHands'), beep: $('fBeep'), debug: $('fDebug'),
-    pause: $('fPause'), status: $('fStatus'), carSpeed: $('fCarSpeed'), carVoice: $('fCarVoice')
+    pause: $('fPause'), status: $('fStatus'), carSpeed: $('fCarSpeed'), carVoice: $('fCarVoice'), sleep: $('fSleep')
   };
   function fillVoices() {
     const sel = F.voice, want = S.voice;
@@ -2214,12 +2250,13 @@
     $('vSens').textContent = S.sensitivity + ' of 10';
   }
   function fillForm() {
-    F.greet.value = S.greetings; F.tap.value = S.taps;
+    F.greet.value = named(S.greetings); F.tap.value = named(S.taps);   // v14.6: her lines show the name she picked
     F.pitch.value = S.pitch; F.rate.value = S.rate; F.sens.value = S.sensitivity;
     F.rest.value = S.rest; F.preview.checked = !!S.preview;
     F.daily.value = S.daily; F.people.value = S.people || ''; F.listen.value = useKeyboard() ? 'keyboard' : (S.listen === 'always' ? 'always' : 'ears'); F.hands.checked = !!S.handsFree; F.beep.checked = S.beep !== false; F.debug.checked = !!S.debug;
     F.pause.value = ['quick', 'normal', 'slow'].indexOf(S.pause) >= 0 ? S.pause : 'normal'; F.status.checked = S.showStatus !== false;
     F.carSpeed.value = ['slow', 'normal', 'fast'].indexOf(S.carSpeed) >= 0 ? S.carSpeed : 'slow'; F.carVoice.checked = S.carVoice !== false;
+    F.sleep.value = String(sleepMin());   // v14.6
     $('fRelay').value = S.carRelay || ''; $('fCarKey').value = '';
     fillVoices(); showNumbers(); showTalkStatus(); showCarStatus();
     $('meterText').textContent = camReady
@@ -2243,6 +2280,7 @@
     S.showStatus = F.status.checked;
     S.carSpeed = ['slow', 'normal', 'fast'].indexOf(F.carSpeed.value) >= 0 ? F.carSpeed.value : 'slow';
     S.carVoice = F.carVoice.checked;
+    S.sleepAfterMin = SLEEP_CHOICES.indexOf(Number(F.sleep.value)) >= 0 ? Number(F.sleep.value) : 10;   // v14.6
     if (S.listen === 'ears') autoBlocked = false;      // let me try hands-free again
     applyPreview(); applyDebug(); showNumbers(); save();
   }
@@ -2431,7 +2469,7 @@
     log: (m) => log(String(m)),
     stopTalking: stopTalking,
     isBusy: () => speaking || thinking || (listening && !!heard),
-    getState: () => ({ mode: mode, speaking: speaking, thinking: thinking, listening: listening, settingsOpen: settingsOpen, car: Car.connected, carBusy: Car.isBusy() }),
+    getState: () => ({ mode: mode, speaking: speaking, thinking: thinking, listening: listening, settingsOpen: settingsOpen, car: Car.connected, carBusy: Car.isBusy(), idleMs: now() - lastMotionAt, sleepAfterMs: sleepAfterMs() }),
     registerTool(def, run) {                           // add a Claude tool: def = { name, description, input_schema, ... }, run(input) -> string or { content, is_error }
       if (!def || !def.name || typeof run !== 'function') return false;
       const i = extraTools.findIndex((t) => t.def.name === def.name);

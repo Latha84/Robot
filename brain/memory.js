@@ -167,29 +167,56 @@
     const t = Date.now();
     timers.forEach((x) => { if (x.at <= t && !mayRing(x)) x.waited = true; });
     const due = timers.find((x) => x.at <= t && mayRing(x));
+    // excellence (GAPS gap 7): the phone slept past it: never ring it late as if it were new; it goes into the one
+    // "while I was asleep" line instead (roles-lab/excellence/resume.js)
+    if (due && !ringing && B.resume && B.resume.lateItem && t - due.at > B.resume.T.graceMs && !due.waited) { timers = timers.filter((x) => x !== due); saveT(); B.resume.lateItem({ src: 'timers', kind: due.kind || 'timer', label: due.label || '', at: due.at }); return; }
     if (due && !ringing) {
       timers = timers.filter((x) => x !== due); saveT();
       ringing = { item: due, times: 0 };
       ring();
     }
   }, 1000);
+  // v14.6 (polish #4): before ringing I ask the quiet rules (Brain.quiet: "I'm on a call" with the shared services,
+  // night, her room): a call = a caption and one soft chime, no voice; a movie = wait; night = once, softly.
+  // I ring three times only when I can see someone (or can't see at all); to an empty room I ring once, and it
+  // joins the "while you were away" line she hears when she is back (Brain.resume).
+  let faceAt = -1e12, looking = false;
+  B.on('people-seen', (e) => { looking = true; if (e && e.count) faceAt = B.now(); });
+  ME.HERE_MS = 15000;
+  ME.someoneHere = () => !looking || B.now() - faceAt < ME.HERE_MS;
+  const quietHow = (x) => { try { const q = B.quiet && B.quiet.allows ? B.quiet.allows('reminder', { roomOk: !!(x && x.room) }) : null; return (q && q.how) || 'speak'; } catch (e) { return 'speak'; } };
   async function ring() {
     if (!ringing) return;
     const r = ringing;
     if (!mayRing(r.item)) { ringing = null; r.item.waited = true; timers.unshift(r.item); saveT(); return; }   // I drove into her room: it waits
+    const how = quietHow(r.item);
+    if (how === 'wait' || how === 'drop') {            // a movie, an event that must wait: try again in a minute
+      ringing = null; r.item.at = Date.now() + 60000; r.item.held = true; timers.push(r.item); timers.sort((a, b) => a.at - b.at); saveT(); return;
+    }
     r.times++;
-    beeps();
-    if (B.eyes) B.eyes.mood('surprised', 1500);
     const line = r.item.kind === 'reminder' ? 'Reminder! ' + r.item.label : "Time's up!" + (r.item.label ? ' ' + r.item.label : '');
+    if (how === 'caption') {                           // her call: words on the screen and one soft chime, no voice
+      beeps(1); B.caption(line); if (B.eyes) B.eyes.mood('wink', 900);
+      if (ringing === r) ringing = null;
+      return;
+    }
+    beeps(how === 'soft' ? 1 : 3);
+    if (B.eyes) B.eyes.mood('surprised', 1500);
     if (r.times === 1 && r.item.waited) { const w = WAITED.pick(); await B.sayLine(w.id, w.text); }
     await B.say(line + (r.times === 1 ? ' Say okay to stop me.' : ''), { listenAfter: true });
-    if (ringing === r && r.times < 3) r.next = setTimeout(ring, 20000); else if (ringing === r) ringing = null;
+    if (ringing !== r) return;
+    if (how === 'soft' || !ME.someoneHere()) {        // once only: nobody to hear it (or night); she hears it later
+      ringing = null;
+      if (how !== 'soft' && B.resume && B.resume.lateItem) B.resume.lateItem({ src: 'timers', kind: r.item.kind || 'timer', label: r.item.label || '', at: r.item.at, rang: true });
+      return;
+    }
+    if (r.times < 3) r.next = setTimeout(ring, 20000); else ringing = null;
   }
-  function beeps() {
+  function beeps(n) {
     try {
       const ctx = ME._ctx || (ME._ctx = (B.audio ? B.audio() : new (window.AudioContext || window.webkitAudioContext)()));
       if (ctx.state === 'suspended') ctx.resume();
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < (n || 3); i++) {
         const t = ctx.currentTime + i * 0.28, o = ctx.createOscillator(), g = ctx.createGain();
         o.frequency.value = 988; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
         o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.22);

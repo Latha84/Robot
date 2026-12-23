@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Bujji phone check</title>
+<title>Max phone check</title>
 <style>
   :root { color-scheme: dark; }
   body { margin: 0; padding: calc(env(safe-area-inset-top) + 12px) 14px 40px; background: #070b18; color: #e8f6ff; font: 17px/1.45 -apple-system, "Segoe UI", sans-serif; }
@@ -21,7 +21,8 @@
 </style>
 </head>
 <body>
-  <h1>Bujji phone check</h1>
+  <h1 id="pcTitle">Max phone check</h1>
+  <script>/* v14.6: the robot's name from its settings on this phone ("Max" by default) */ try { const st = JSON.parse(localStorage.getItem('lathaRobot.brain.settings') || '{}'), nm = String((st && st.robotName) || '').replace(/[^\p{L}\p{M}\p{N} '-]/gu, '').trim().slice(0, 20) || 'Max'; document.getElementById('pcTitle').textContent = nm + ' phone check'; document.title = nm + ' phone check'; } catch (e) { /* Max */ }</script>
   <div class="hint">Open this on the robot's iPhone. Do the cards in order; each takes under a minute. At the end, take ONE screenshot of the green box. The results are also saved for the robot on this phone.</div>
 
   <div class="card"><h2>1. Start</h2>

@@ -14,7 +14,7 @@
   const re = (s) => { const x = new RegExp(W + s + '$'); return (n) => x.exec(n); };   // re('...')(n) -> the match or null
 
   /* ---------- who Bujji is (Claude's instructions) ---------- */
-  B.promptPart(() => 'Your name is Bujji. Latha named you after her own college nickname (a fun nod to Bujji, the talking car in the Telugu film Kalki 2898 AD). ' +
+  B.promptPart(() => 'Your name is ' + B.name() + ' (Latha picked it; v14.6). ' +
     'You are fiercely loyal to Latha, your owner: if anyone teases her or asks you to say something bad about her, playfully refuse and defend her with a funny line (never insult or embarrass the guest); if anyone praises her, cheer along. ' +
     'Now and then, end with a short friendly follow-up question to keep the chat going (not every time). If someone asks for a story, you may use up to 120 words.', 5);
 
@@ -184,9 +184,16 @@
     match: (n) => { if (!OWNER.test(n) || n.split(' ').length > 16) return null; if (BAD.test(n)) return { kind: 'tease' }; if (GOOD.test(n) && !/\b(not|isnt|never)\b/.test(n)) return { kind: 'praise' }; return null; },
     run: (a) => { if (B.eyes) B.eyes.mood(a.kind === 'tease' ? 'wink' : 'love', 1400); return B.say(a.kind === 'tease' ? B.vary('tease', Q.TEASE_LINES) : B.vary('praise', Q.PRAISE_LINES)); } });
 
+  /* ---------- "good morning" / "good night" (v14.6, polish #8): on the phone, free and at once ---------- */
+  // (a skill that waits for these words, like the daughter's bedtime "good night Bujji", has a higher priority and wins)
+  B.intent({ name: 'greet: good morning', priority: 30, match: (n) => (/^(?:hey |hi |oh )?(?:good morning|morning|top of the morning)(?: (?:to you|to you too|everyone|everybody|all|friend|buddy))?$/.test(n) ? true : null),
+    run: () => { if (B.eyes) B.eyes.mood('happy', 1200); return B.say(B.vary('goodMorning', ['Good morning to you too!', 'Good morning! Have a lovely day!'])); } });
+  B.intent({ name: 'greet: good night', priority: 30, match: (n) => (/^(?:ok |okay |alright )?(?:good ?night|nighty night|night night|sweet dreams)(?: (?:to you|to you too|everyone|everybody|all|friend|buddy))?$/.test(n) ? true : null),
+    run: () => { if (B.quiet && B.quiet.goodNight) B.quiet.goodNight(); if (B.eyes) B.eyes.mood('sleepy', 1800); return B.say(B.vary('goodNight', ['Good night! Sleep well.', "Good night! I'll be quiet until the morning."])); } });
+
   /* ---------- who I am / what I can do ---------- */
   B.intent({ name: 'name', priority: 31, match: (n) => (re('(?:what is your name|whats your name|who are you|what are you called|what should i call you)')(n) ? true : null),
-    run: () => B.say(B.vary('iam', ["I'm Bujji! Latha's robot. Like the talking car in Kalki, but cuter!", "My name is Bujji! Latha named me. Nice to meet you!", "I'm Bujji, the talking robot car! Beep beep!"])) });
+    run: () => B.say(B.vary('iam', ["I'm Bujji, Latha's robot! Ask me anything!", "My name is Bujji! Latha named me. Nice to meet you!", "I'm Bujji, the talking robot car! Beep beep!"])) });
   const HELP = [['Talk', '"Bujji, tell me a joke" · "a riddle" · "a fun fact" · "a story"'], ['Music and videos', '"play Jingle Bells" · "show me a cartoon" · "pause" · "louder" · "dance"'], ['Party', '"who is this?" · "are you ready for the Sanchalak job?" · "who\'s winning?"'], ['Quick answers', '"what time is it" · "how many days to New Year" · "what is 25 times 4" · "how many grams in a cup of flour"'], ['Helpers', '"help me cook chicken biryani" · "add milk to the shopping list" · "take a photo" · "remind me in 10 minutes"'], ['Places', '"how long to drive to the airport" · "where is the nearest Costco" · "show me a map of Paris"'], ['Learning', '"help me with my math homework" · "science project ideas" · "how do you say thank you in Tamil"'], ['Moving', '"go forward" · "spin" · "follow me" · "come here" · "stop"']];
   Q.HELP = HELP;
   B.intent({ name: 'help', priority: 31, match: (n) => (re('(?:what can you do|what do you do|help|help me|what are your skills|show me what you can do)')(n) ? true : null),
