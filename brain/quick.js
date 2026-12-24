@@ -14,9 +14,10 @@
   const re = (s) => { const x = new RegExp(W + s + '$'); return (n) => x.exec(n); };   // re('...')(n) -> the match or null
 
   /* ---------- who Bujji is (Claude's instructions) ---------- */
-  B.promptPart(() => 'Your name is ' + B.name() + ' (Latha picked it; v14.6). ' +
-    'You are fiercely loyal to Latha, your owner: if anyone teases her or asks you to say something bad about her, playfully refuse and defend her with a funny line (never insult or embarrass the guest); if anyone praises her, cheer along. ' +
-    'Now and then, end with a short friendly follow-up question to keep the chat going (not every time). If someone asks for a story, you may use up to 120 words.', 5);
+  // v14.8 (her rule: "not a funny robot giving surface answers"): loyal and warm, real answers, humor only when it fits
+  B.promptPart(() => 'Your name is ' + B.name() + ' (Latha picked it). ' +
+    'You are loyal to Latha, your owner: if anyone teases her or asks you to say something bad about her, kindly decline and say something nice about her instead (never insult or embarrass the guest); if anyone praises her, warmly agree. ' +
+    'When it fits, you may end with a short follow-up question to keep the chat going (not every time). A story may be up to about 250 words.', 5);
 
   /* ---------- what I said (for "say that again") ---------- */
   let said = [];                                   // [{text, at}]
@@ -194,14 +195,82 @@
   /* ---------- who I am / what I can do ---------- */
   B.intent({ name: 'name', priority: 31, match: (n) => (re('(?:what is your name|whats your name|who are you|what are you called|what should i call you)')(n) ? true : null),
     run: () => B.say(B.vary('iam', ["I'm Bujji, Latha's robot! Ask me anything!", "My name is Bujji! Latha named me. Nice to meet you!", "I'm Bujji, the talking robot car! Beep beep!"])) });
-  const HELP = [['Talk', '"Bujji, tell me a joke" · "a riddle" · "a fun fact" · "a story"'], ['Music and videos', '"play Jingle Bells" · "show me a cartoon" · "pause" · "louder" · "dance"'], ['Party', '"who is this?" · "are you ready for the Sanchalak job?" · "who\'s winning?"'], ['Quick answers', '"what time is it" · "how many days to New Year" · "what is 25 times 4" · "how many grams in a cup of flour"'], ['Helpers', '"help me cook chicken biryani" · "add milk to the shopping list" · "take a photo" · "remind me in 10 minutes"'], ['Places', '"how long to drive to the airport" · "where is the nearest Costco" · "show me a map of Paris"'], ['Learning', '"help me with my math homework" · "science project ideas" · "how do you say thank you in Tamil"'], ['Moving', '"go forward" · "spin" · "follow me" · "come here" · "stop"']];
+  // v14.8 (R2, her words: "I don't want to look at the screen. I want to hear the list."): "what can you do?" READS the
+  // whole list out loud, section by section, in order. The screen shows the same list as a small extra and lights up
+  // the section I'm reading. "Next" skips ahead, "again" repeats, "start over" goes back to the top, "stop" ends it.
+  // (Between sections my ears are open for about 2 seconds; with barge-in on, "next" and "again" also work while I talk.)
+  // [title, examples for the screen, what I say]
+  const HELP = [
+    ['Questions', '"Bujji, why is the sky blue?" · "tell me in detail" · "what\'s the news today?" · "think hard about..."', 'First, questions. Ask me anything and I will give you a real answer. Say "tell me in detail" for a long, complete answer. For news, scores, prices or opening hours I look it up on the internet, and for a really hard question say "think hard about", and I use my big brain.'],
+    ['Quick answers', '"what time is it" · "how many days to New Year" · "what is 25 times 4" · "how many grams in a cup of flour"', 'Quick answers come right away: the time and the date, how many days until New Year, math like 25 times 4, cooking conversions like grams in a cup of flour, spelling, a coin flip, dice, or a random number.'],
+    ['Fun', '"tell me a joke" · "a riddle" · "a fun fact" · "a story" · "rock paper scissors"', 'For fun: jokes, riddles, fun facts, stories, compliments, and rock, paper, scissors.'],
+    ['My faces', '"change your face" · "wear your unicorn face" · "show me your faces" · "show me your faces one by one" · "use this one"', 'My faces. Say "change your face" or "wear your unicorn face". Say "show me your faces" to see them all, or "show me your faces one by one", and I put each one on for you. Say "use this one" to keep it.'],
+    ['My eyes', '"what do you see?" · "find my keys" · "follow me" · "come here" · "who is this?"', 'With my camera: ask "what do you see?", "find my keys", "follow me" or "come here". I greet the friends you added by name, and "who is this?" tells you who is in front of me.'],
+    ['Photos', '"take a photo" · "group photo!" · "take pictures" · "take pictures of us all around the room"', 'Photos: "take a photo", "group photo", or "take pictures" and I take party pictures by myself. On the counter, "take pictures of us all around the room" turns me in a full circle.'],
+    ['Music and videos', '"play Jingle Bells" · "show me a cartoon" · "pause" · "louder" · "next" · "dance"', 'Music and videos: "play Jingle Bells" or "show me a cartoon", then "pause", "louder" or "next". I can dance too. Say "speak louder" for my loud mode.'],
+    ['Memory and reminders', '"remember that Grandpa loves mangoes" · "set a timer for 5 minutes" · "remind me at 7 pm to call Mom" · "add milk to the shopping list"', 'My memory: "remember that Grandpa loves mangoes", or "what do you remember?". Timers and reminders, like "remind me at 7 PM to call Mom", and the shopping list. In the morning I tell you the weather.'],
+    ['Kitchen', '"help me cook chicken biryani" · then "next" · "repeat" · "ingredients"', 'Kitchen mode: "help me cook chicken biryani". I find a good recipe and read it step by step. Then just say "next", "repeat" or "ingredients", no need to say my name.'],
+    ['Homework', '"help me with my math homework" · "science project ideas" · "take a photo of my homework"', 'Homework helper: "help me with my math homework". I teach step by step on my whiteboard instead of just giving the answer, and I can read a photo of the homework.'],
+    ['Party', '"party mode" · "party translator" · "are you ready for the Sanchalak job?" · "let\'s play Simon Says" · "quiz" · "hide and seek" · "set a timer for 30 seconds for this round" · "go say hello to everyone" · "tell my friends how I built you"', 'For a party: party mode, the party translator for Tamil, and Sanchalak, the game host. Games: Simon Says, a quiz, hide and seek, freeze dance, and a big game timer. "Go say hello to everyone" sends me around to greet your friends, and "tell my friends how I built you" tells our story.'],
+    ['Places', '"how long to drive to the airport?" · "where is the nearest Costco?" · "show me a map of Paris"', 'Places: "how long to drive to the airport?", "where is the nearest Costco?", or "show me a map of Paris".'],
+    ['Driving and errands', '"go forward" · "turn left" · "spin" · "follow me" · "learn the way to the kitchen" · "go to the kitchen and say lunch is ready"', 'Driving: "go forward", "turn left", "spin", "dance" or "follow me". Teach me a way with "learn the way to the kitchen", then "go to the kitchen". I can carry a message too: "go to the kitchen and say lunch is ready", and I come back with the answer.'],
+    ['Just for Latha', '"these are my friends, talk to them" · "let my friend talk to you for a minute" · "how much have we spent today?" · "how many credits are left?" · "take a charging break" · "how do I lock you on the screen?"', 'Just for you, Latha: I answer only you, unless you say "these are my friends, talk to them" or "let my friend talk to you for a minute". Ask me "how much have we spent today?" or "how many credits are left?", say "take a charging break" when I need one, and ask "how do I lock you on the screen?" for Guided Access.'],
+    ['Stop', '"stop" · or tap my face', 'And always: say "stop", or tap my face, and I stop right away.']
+  ];
   Q.HELP = HELP;
-  B.intent({ name: 'help', priority: 31, match: (n) => (re('(?:what can you do|what do you do|help|help me|what are your skills|show me what you can do)')(n) ? true : null),
-    run: () => {
-      if (B.screen) {
-        const s = B.screen.open('help', { title: 'Things you can ask Bujji' });
-        HELP.forEach((h) => { const d = document.createElement('div'); d.className = 'b-mid'; d.style.margin = '10px 0'; d.innerHTML = '<b></b><br><span></span>'; d.firstChild.textContent = h[0]; d.lastChild.textContent = h[1]; s.body.appendChild(d); });
-      }
-      return B.say('Lots of things! I can chat, tell jokes and riddles, play songs and videos, greet friends by name, help you cook, find places, help with homework, and host your games. The list is on my screen!');
+  const HELP_END = 'That\'s everything. Say "again" to hear it all again.';
+  const HELP_GAP = 1800;                           // my ears are open between sections for "next", "again" or "stop"
+  let tour = null;                                 // { i, token, scr, rows, ended }
+  const tourOn = () => !!(tour && !tour.over);
+  Q.helpOn = tourOn;
+  Q.helpAt = () => (tour ? tour.i : -1);
+  function light(i) {
+    if (!tour || !tour.rows) return;
+    tour.rows.forEach((d, k) => { d.style.background = k === i ? 'rgba(111,243,255,.22)' : ''; d.style.borderLeft = k === i ? '6px solid #6ff3ff' : '6px solid transparent'; });
+    const d = tour.rows[i]; if (d && d.scrollIntoView) { try { d.scrollIntoView({ block: 'nearest' }); } catch (e) { /* ignore */ } }
+  }
+  async function readFrom(i, intro) {
+    if (!tour) return;
+    const token = ++tour.token;
+    if (intro) { await B.say("Lots of things! Here is everything I can do, in order. Say next to skip ahead, or stop."); if (!tour || tour.token !== token) return; }
+    for (let k = i; k < HELP.length; k++) {
+      if (!tour || tour.token !== token) return;
+      tour.i = k; light(k);
+      await B.say(HELP[k][2]);
+      if (!tour || tour.token !== token) return;
+      if (k < HELP.length - 1) { B.listenSoon(); await B.sleep(HELP_GAP); }
+    }
+    if (!tour || tour.token !== token) return;
+    tour.i = HELP.length; light(-1); tour.ended = true;
+    await B.say(HELP_END, { listenAfter: true });
+    if (tour && tour.token === token) { tour.over = true; tour.until = B.now() + 30000; }   // "again" still works for a bit
+  }
+  Q.startHelp = (from) => {
+    if (B.screen) {
+      const s2 = B.screen.open('help', { title: 'Things you can ask Bujji', onClose: () => { if (tour && tour.scr === s2) { tour.token++; tour = null; } } });
+      const rows = HELP.map((h) => { const d = document.createElement('div'); d.className = 'b-mid'; d.style.cssText = 'margin:6px 0;padding:6px 8px;border-radius:10px;border-left:6px solid transparent'; d.innerHTML = '<b></b><br><span></span>'; d.firstChild.textContent = h[0]; d.lastChild.textContent = h[1]; s2.body.appendChild(d); return d; });
+      tour = { i: 0, token: 0, scr: s2, rows: rows };
+    } else tour = { i: 0, token: 0, scr: null, rows: null };
+    readFrom(from || 0, !from);
+    return true;
+  };
+  const endHelp = () => { if (!tour) return; tour.token++; const sc = tour.scr; tour = null; if (sc && B.screen && B.screen.current() === 'help') B.screen.close('help'); };
+  Q.stopHelp = endHelp;
+  B.intent({ name: 'help', priority: 31, match: (n) => (re('(?:what can you do|what else can you do|what do you do|help|help me|what are your skills|show me what you can do|tell me what you can do|what can you do for me|list your skills)')(n) ? true : null),
+    run: () => { Q.startHelp(0); } });
+  // while I read the list: "next", "again", "start over" work without my name (and "stop" ends it, like any skill)
+  const helpWords = (n) => (/^(?:ok |okay )?(?:next|skip|skip it|next one|next part|go on|keep going|move on)(?: please)?$/.test(n) ? 'next' : /^(?:again|say (?:it|that) again|repeat(?: that| it)?|one more time|what was that)(?: please)?$/.test(n) ? 'again' : /^(?:start over|from the (?:top|beginning)|start again)(?: please)?$/.test(n) ? 'top' : '');
+  B.intent({ name: 'help: control', priority: 62, open: true,
+    match: (n) => { const w = helpWords(n); if (!w) return null; if (tourOn()) return { w: w }; if (tour && tour.over && B.now() < tour.until && w !== 'next') return { w: w }; return null; },
+    run: (a) => {
+      if (!tour) return undefined;
+      if (B.host.stopTalking) { try { B.host.stopTalking(); } catch (e) { /* ignore */ } }
+      if (tour.over) { tour.over = false; tour.ended = false; readFrom(0); return undefined; }
+      if (a.w === 'next') { readFrom(Math.min(HELP.length - 1, tour.i + 1)); return undefined; }
+      if (a.w === 'top') { readFrom(0); return undefined; }
+      readFrom(Math.min(tour.i, HELP.length - 1)); return undefined;
     } });
+  if (B.wantOpenEars) B.wantOpenEars(() => tourOn() || !!(tour && tour.over && B.now() < tour.until));
+  B.skill({ id: 'help: reading the list', busy: () => tourOn(), stop: () => endHelp() });
+  if (B.bargein && B.bargein.addControl) B.bargein.addControl((text) => { if (!tourOn()) return false; const w = helpWords(B.norm(text).split(' ').slice(-3).join(' ')); if (!w) return false; B.handleHeard(w, { open: true }); return true; });
 })();

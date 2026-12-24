@@ -138,6 +138,7 @@
   }
   // One finished phrase from the Tamil ears (tests call this directly).
   const NAME_TA = /(bujji|buji|budji|robot|robo|ரோபோ|புஜ்ஜி|புஜி|బుజ్జి)/;
+  const nameHit = (n, raw) => NAME_TA.test(n) || !!(B.wakeRe && B.wakeRe().test(raw)) || !!(B.hearName && /\bbujji\b/.test(B.hearName(n)));   // v14.7: Max too
   TR.heard = (text) => {
     text = String(text || '').trim();
     if (!text || !tamilEars()) return;
@@ -147,10 +148,12 @@
     // and every moving skill too, before anything else
     const st = B.car.status();
     if (B.STOP_ANY && B.STOP_ANY.test(text) && (B.movingSkill() || (st && st.moving))) B.stopAll('stop word');
-    if (NAME_TA.test(n) && /(stop|ஸ்டாப்|நிறுத்து|போதும்|off)/.test(n)) { if (on) TR.stop(true); else TR.stopGossip(true); return; }
+    // v14.7: a whole-phrase STOP ("stop", "aapu", "\u0BA8\u0BBF\u0BB1\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1", "Max, stop") ends everything, these ears too; my name she picked counts like Bujji
+    if (B.isOnlyStop && B.isOnlyStop(text)) { B.stopAll('stop word'); return; }
+    if (nameHit(n, text) && /(stop|ஸ்டாப்|நிறுத்து|போதும்|off)/.test(n)) { if (on) TR.stop(true); else TR.stopGossip(true); return; }
     if (B.state.has('privateRoom')) return;
-    if (NAME_TA.test(n) && /(what did they say|என்ன சொன்னாங்க)/.test(n)) { TR.summary(); return; }
-    if (NAME_TA.test(n) && /(gossip|காசிப்|கோசிப்|கொசிப்|whats going on|what is going on|news)/.test(n)) { TR.gossipReport(); return; }
+    if (nameHit(n, text) && /(what did they say|என்ன சொன்னாங்க)/.test(n)) { TR.summary(); return; }
+    if (nameHit(n, text) && /(gossip|காசிப்|கோசிப்|கொசிப்|whats going on|what is going on|news)/.test(n)) { TR.gossipReport(); return; }
     if (on) batch.push({ text: text, at: Date.now() });
     if (gossip) gBatch.push({ text: text, at: Date.now() });
   };
@@ -195,7 +198,7 @@
         system: 'Sum up, for the host, what people said in Tamil at her party, in 2 or 3 short spoken sentences in ' + (target() === 'te' ? 'Telugu' + (B.lang && B.lang.hasVoice('te') ? ' script' : ' written in English letters') : 'simple English') + '. Only use what is in the captions; no guessing.',
         content: 'Captions from the last 2 minutes:\n' + memory.map((m) => '- ' + m.caption).join('\n') });
       return B.say(r.text.trim());
-    } catch (e) { return B.say("I couldn't sum it up right now."); }
+    } catch (e) { if (B.talk.stopped && B.talk.stopped(e)) return null; return B.say("I couldn't sum it up right now."); }   // v14.7: a STOP: quiet
   };
 
   /* ---------- GOSSIP REPORTER ---------- */
@@ -311,7 +314,7 @@
         content: 'Topic notes from the last few minutes:\n' + gNotes.map((x) => '- ' + x.note).join('\n') });
       const text = String(r.text || '').trim();
       return finish(text || B.vary('gossipEmpty', TR.GOSSIP_EMPTY));
-    } catch (e) { return B.say("Bujji News has a technical problem! Please stand by."); }
+    } catch (e) { if (B.talk.stopped && B.talk.stopped(e)) return null; return B.say("Bujji News has a technical problem! Please stand by."); }   // v14.7: a STOP: quiet
   };
 
   /* ---------- voice + settings ---------- */

@@ -327,7 +327,9 @@
     }
     if (!pickV) {
       B.caption('Looking for ' + q + '...');
+      const mark = B.stopMark ? B.stopMark() : 0;
       const f = await M.search(q, true);
+      if (B.stoppedSince && B.stoppedSince(mark)) return 'stopped';   // v14.7
       if (!f) { B.say("I couldn't find that video. Try saying it another way!"); return 'not found'; }
       if (f.kind === 'limit') { B.say("I've looked up lots of things today! Let's watch one from my list."); return 'limit'; }
       if (f.kind === 'none') { B.say("Let's pick a different video!"); return 'not kid friendly'; }
@@ -359,7 +361,9 @@
       return start(queue.shift());
     }
     B.caption('Looking for ' + q + '...');
+    const mark = B.stopMark ? B.stopMark() : 0;
     const found = await M.find(q);
+    if (B.stoppedSince && B.stoppedSince(mark)) return 'stopped';   // v14.7: a STOP while I looked: no song starts by itself
     if (!found) { B.say("I couldn't find that song. Try saying it another way!"); return 'not found'; }
     if (found.kind === 'limit') { B.say("I've looked up lots of songs today! Let's play one from my list."); return 'limit'; }
     if (found.kind === 'none') { B.say("Let's pick a different song!"); return 'not kid friendly'; }

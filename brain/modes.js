@@ -80,6 +80,7 @@
     await B.say("Let's play Simon Says! Only do it when I say Simon says. Ready?");
     for (let i = 0; i < (rounds || 10) && alive && game === me; i++) {
       await B.sleep(MO.pause || 1200);
+      if (!alive || game !== me) break;                // v14.7: a STOP during the pause: no next command
       const c = B.pick(SIMON), simon = Math.random() < 0.7;
       if (c[1] && simon) carMove(c[1]);
       if (B.eyes) B.eyes.mood(simon ? 'happy' : 'wink', 900);

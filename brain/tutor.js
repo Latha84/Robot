@@ -60,6 +60,10 @@
   };
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   TU.stop = () => { on = false; subject = ''; B.state.set('tutor', false); if (B.eyes) B.eyes.badge('tutor', null); if (B.screen) B.screen.close('board'); };
+  // v14.7: a person's STOP (a stop word, a tap, a barge-in) ends homework time too (no open chat window, no tutor talk)
+  B.on('stop-all', (e) => { if ((on || photoBusy) && /stop word|barge|tap/.test((e && e.reason) || '')) { photoBusy = false; TU.stop(); } });
+  let photoBusy = false;
+  B.skill({ id: 'homework photo', busy: () => photoBusy, stop: () => { photoBusy = false; } });
   const GRADE = /^(?:i am |im |i'm )?(?:in )?(?:grade )?(kindergarten|k|1st|2nd|3rd|[4-9]th|1[0-2]th|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2})(?: grade| standard| class)?$/;
   const GW = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, eleventh: 11, twelfth: 12, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
   TU.parseGrade = (n) => { const m = GRADE.exec(n); if (!m) return ''; const g = m[1]; if (g === 'k' || g === 'kindergarten') return 'K'; if (GW[g]) return String(GW[g]); return String(parseInt(g, 10)); };
@@ -85,8 +89,12 @@
     const v = B.host.video;
     if (!v || !v.videoWidth) return B.say("My camera isn't ready.");
     if (!on) { on = true; touch(); B.state.set('tutor', true); }
+    const mark = B.stopMark ? B.stopMark() : 0, stopped = () => !photoBusy || !!(B.stoppedSince && B.stoppedSince(mark));   // v14.7: a STOP ends it: no picture, no Claude
+    photoBusy = true;
     await B.say('Hold the homework up to my camera. Three seconds!');
+    if (stopped()) { photoBusy = false; return null; }
     if (B.helpers) await B.helpers.countdownOverlay(3); else await B.sleep(3000);
+    if (stopped()) { photoBusy = false; return null; }
     const k = Math.min(1, 1024 / Math.max(v.videoWidth, v.videoHeight));
     const c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
     c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
@@ -100,6 +108,8 @@
         content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } }, { type: 'text', text: 'Help me with this homework problem.' }] });
       j = r.json;
     } catch (e) { j = null; }
+    const was = stopped(); photoBusy = false;
+    if (was) return null;
     if (!j) return B.say("I couldn't read that. Try holding it a little closer and steadier!");
     TU.whiteboard(j.title, j.lines);
     if (B.host.think && j.problem) B.lastHomework = j.problem;

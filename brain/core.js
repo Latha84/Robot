@@ -26,6 +26,7 @@
   if (B.coreReady) return;
   B.coreReady = true;
   B.version = '14';
+  B.build = '14.8';                                  // v14.8: the exact version of these brain files
 
   /* ---------- small helpers ---------- */
   B.now = () => (window.performance && performance.now ? performance.now() : Date.now());
@@ -93,8 +94,10 @@
   const SET_KEY = 'settings';
   const defaults = {};
   let saved = B.store.get(SET_KEY, {}) || {};
+  // v14.8: window.BRAIN_DEFAULTS (set before the brain loads) changes a setting's starting value, never a saved choice.
+  // Only the PC test kits use it today (testkit.js / mocks.js: strict owner-only mode off for the older test pages).
   B.setting = (name, def) => {
-    if (!(name in defaults)) defaults[name] = def;
+    if (!(name in defaults)) defaults[name] = (window.BRAIN_DEFAULTS && Object.prototype.hasOwnProperty.call(window.BRAIN_DEFAULTS, name)) ? window.BRAIN_DEFAULTS[name] : def;
     return (name in saved) ? saved[name] : defaults[name];
   };
   B.setSetting = (name, value) => {
@@ -140,7 +143,7 @@
   // v14.6: how the phone's VOICE says some words (the iPhone said "Bujji" as "Budgie"). Speech only: the page calls
   // Brain.respell(text) just before speechSynthesis gets it; the captions, the screen, the logs and her recorded clips
   // keep the real spelling. One pair per word, [the spelling, how to say it]: whole words, any case, and "Bujji's"
-  // becomes "Boo-jee's". To add a word: one more pair here, or B.addRespell('Siobhan', 'Shiv-awn').
+  // becomes "Boo-jee's". To add a word: one more pair here, or B.addRespell('Worcester', 'Wuss-ter').
   B.RESPELL = [['Bujji', 'Boo-jee']];
   const respellRes = new Map();
   const respellRe = (w) => { if (!respellRes.has(w)) respellRes.set(w, new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'gi')); return respellRes.get(w); };
@@ -192,9 +195,9 @@
     if (!root || B.nameWatch.on) return;
     B.nameWatch.on = true;
     const fix = (node) => {
-      if (node.nodeType === 3) { const par = node.parentNode; if (par && par.closest && par.closest('[data-keep-name]')) return; if (/Bujji|\u0C2C\u0C41\u0C1C\u0C4D\u0C1C\u0C3F|\u0BAA\u0BC1\u0B9C\u0BCD\u0B9C\u0BBF/.test(node.nodeValue)) { const v = B.named(node.nodeValue); if (v !== node.nodeValue) { node.__nameOrig = node.nodeValue; node.nodeValue = v; } } return; }
+      if (node.nodeType === 3) { const par = node.parentNode; if (par && par.closest && par.closest('[data-keep-name]')) return; if (/Bujji|\u0C2C\u0C41\u0C1C\u0C4D\u0C1C\u0C3F|\u0BAA\u0BC1\u0B9C\u0BCD\u0B9C\u0BBF/i.test(node.nodeValue)) { const v = B.named(node.nodeValue); if (v !== node.nodeValue) { node.__nameOrig = node.nodeValue; node.nodeValue = v; } } return; }
       if (node.nodeType !== 1 || /^(?:SCRIPT|STYLE|TEXTAREA)$/.test(node.nodeName) || (node.hasAttribute && node.hasAttribute('data-keep-name'))) return;
-      ['placeholder', 'title', 'aria-label'].forEach((a) => { const v = node.getAttribute && node.getAttribute(a); if (v && /Bujji/.test(v)) node.setAttribute(a, B.named(v)); });
+      ['placeholder', 'title', 'aria-label'].forEach((a) => { const v = node.getAttribute && node.getAttribute(a); if (v && /Bujji/i.test(v)) node.setAttribute(a, B.named(v)); });   // v14.7: any case ("bujji says")
       for (let c = node.firstChild; c; c = c.nextSibling) fix(c);
     };
     fix(root);
@@ -314,6 +317,12 @@
   // Which stops count as a PERSON's stop (end every skill, nothing starts the wheels again by itself)
   B.PERSON_STOP = /^(?:stop word|barge|barge-in|tap|remote stop|edge|lifted|bump|car stop: .+|safety)$/;
   B.personStop = (reason) => B.PERSON_STOP.test(String(reason || '')) || /stop word|barge|tap/.test(String(reason || ''));
+  // v14.7: "did a person stop me since then?" A long job (a Claude answer, a countdown, a search) takes a mark when it
+  // starts and checks it before it goes on: a STOP in between ends it quietly (it never starts again by itself).
+  let personStops = 0;
+  B.stopMark = () => personStops;
+  B.stoppedSince = (mark) => personStops !== mark;
+  B.on('stop-all', (e) => { if (B.personStop((e && e.reason) || '')) personStops++; });
 
   /* ---------- STOP words: English, Tamil and Telugu (written in English letters or in their own script) ---------- */
   // (\b only knows English letters, so the Tamil and Telugu script words sit outside it)
@@ -554,7 +563,7 @@
     let e = evt;
     if (evt.type === 'status' && evt.status) e = Object.assign({}, evt.status, { t: 'status', type: 'status' });
     else if (evt.type && !evt.t) e = Object.assign({ t: evt.type }, evt);
-    if (e.t === 'stop') lastLocalStopAt = B.now();   // this phone stopped the car (any reason)
+    if (e.t === 'stop') { lastLocalStopAt = B.now(); ownStops++; clearTimeout(ownStopsTimer); ownStopsTimer = setTimeout(() => { ownStops = 0; }, 1500); }   // this phone stopped the car (any reason)
     if (e.t === 'status') B.emit('car-status', e);
     B.emit('car', e);
     // A person stopped the car on the page ("stop" heard mid-sentence, the pad, a tap, settings, the page hidden):
@@ -566,14 +575,19 @@
     // Wave 1 (C2): a STOP from ANOTHER phone (dad's drive pad, a tablet). The car tells every phone "done, why: stop"
     // (car program 1.1.1 also when it was standing still between moves). If this phone did not stop it just now,
     // a person did: hold, and end every skill here too, so no dance beat or follow step starts the wheels again.
-    if (e.t === 'done' && e.why === 'stop' && B.now() - lastLocalStopAt > 1500) {
+    // v14.7: the car answers each STOP with one "done, why: stop" (car 1.1.1: also when it stood still). An answer
+    // this phone is still waiting for is its own; any other one is another phone's STOP, even right after one of mine
+    // (a skill that stops the car between its own steps can no longer hide another phone's STOP).
+    const mine = e.t === 'done' && e.why === 'stop' && ownStops > 0;
+    if (mine) ownStops--;
+    if (e.t === 'done' && e.why === 'stop' && !mine && (B.now() - lastLocalStopAt > 1500 || B.movingSkill())) {
       lastLocalStopAt = B.now();
       B.car.hold(1500);
       B.log('the car was stopped from another phone: every skill stops here too');
       B.emit('stop-all', { reason: 'remote stop' });
     }
   };
-  let lastLocalStopAt = -1e9;
+  let lastLocalStopAt = -1e9, ownStops = 0, ownStopsTimer = null;
 
   /* ---------- ONE shared sound engine (perf-lab P01) ---------- */
   // Every beep, sting, drumroll and the music beat-finder use this one AudioContext. Six separate ones made the
@@ -659,6 +673,14 @@
   B.sayLine = async (id, text, opts) => {
     let clip = null;
     try { clip = id && B.faces && B.faces.clipFor ? B.faces.clipFor('line', String(id).toLowerCase()) : null; } catch (e) { clip = null; }
+    // v14.7: never my OLD name out loud. A line that names me was recorded with "Bujji" in it, so its old clip is skipped
+    // and my voice says it with my name, unless she recorded it again with my new name: "line-<id>-max.mp3".
+    if (/Bujji/i.test(String(text || '')) && B.norm(B.name()) !== 'bujji') {
+      let again = null;
+      try { again = id && B.faces && B.faces.clipFor ? B.faces.clipFor('line', String(id).toLowerCase() + '-' + B.norm(B.name()).replace(/\s+/g, '-')) : null; } catch (e) { again = null; }
+      if (clip && !again) B.log('clip ' + id + ' skipped: it says my old name');
+      clip = again;
+    }
     if (clip && B.faces.playClip) {
       B.caption(text);
       const ok = await B.faces.playClip(clip);

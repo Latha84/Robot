@@ -12,7 +12,14 @@
     step" while cooking, "pause" for a video, "done" in a race), the daughter's "done" / "later", praise.
   - Fallback when the camera can't see well: a short SECRET PHRASE she sets in settings ("Bujji, <phrase>"). Only a
     scrambled copy (salted SHA-256) is kept on this phone; the phrase itself is never saved or written in the code.
-  - Bujji can't tell voices apart: while Latha's face is in view, it trusts the voice it hears. Just for fun!
+  - Bujji can't tell voices apart: while Latha's face is in view, it trusts the voice it hears.
+  - v14.8 STRICT (her rule, "Max should only answer my questions and not anybody else"; 'ownerStrict', ON by default):
+    every answer and every command needs a FRESH face match of her. When no face check is possible (the camera is off,
+    the face tool can't run, her face is not added), Max answers NOBODY and says why in one short line (owner mode no
+    longer pauses). STOP and the small always-allowed things above still work for anyone. Friends mode (hers to start)
+    lets everyone chat and ends by itself at 3 AM or after 6 hours. B.owner.claudeGate(text, kind) is the second check
+    right before every Claude call that answers a person (the page's think(), the big brain). Her own face is never
+    forgotten by the face list's day timer (faces.js); if her face is gone, Max tells her once.
 */
 (function () {
   'use strict';
@@ -28,6 +35,7 @@
   O.PENDING_MS = 15000;                           // "come in front of my camera": I wait this long for her face
   const isOwner = (name) => !!name && String(name).toLowerCase() === O.name().toLowerCase();
   O.isOwnerName = isOwner;
+  O.strict = () => O.enabled() && !!B.setting('ownerStrict', true);   // v14.8: "Only answer me (strict)", on by default
   O.faceKnown = () => !!(B.faces && B.faces.people && B.faces.people().some((p) => isOwner(p.name)));
   O.phraseSet = () => { const p = B.store.get('ownerPhrase', null); return !!(p && p.hash); };
   // Wave 1 (I4): can a face check run right now? The camera has a live picture, and the face tool is loaded (or still
@@ -43,27 +51,50 @@
     return !warmStartedAt || B.now() - warmStartedAt < O.WARM_MS;
   };
   O.setUp = () => O.enabled() && (O.faceKnown() || O.phraseSet());          // she set owner mode up (face or phrase)
-  O.canVerify = () => O.enabled() && (O.phraseSet() || (O.faceKnown() && O.faceCheckPossible()));   // nothing to check her with = no gate (never lock her out)
+  O.canVerify = () => O.enabled() && (O.phraseSet() || (O.faceKnown() && O.faceCheckPossible()));   // not strict: nothing to check her with = no gate (never lock her out)
   O.active = O.canVerify;
-  O.paused = () => O.enabled() && O.faceKnown() && !O.phraseSet() && !O.faceCheckPossible() && !B.state.has('privateRoom');
+  // v14.8: is the gate on? Strict: always (with owner mode on). Not strict: only while I can check her (the old rule).
+  O.gateOn = () => O.enabled() && (O.strict() || O.canVerify() || O.flatOnCar());   // v14.8b (N13, QA): lying flat, the gate stays on even with strict off (her voice decides)
+  // v14.8 (strict): why a face check can't run right now: 'noFace' (her face is not added), 'camera' (no live picture),
+  // 'tool' (the face tool can't run), or '' (a check can run, or is about to)
+  // v14.8b: the phone lies flat on the car (screen up, carcam.js): its camera sees only the ceiling, so her VOICE is the
+  // check (and her secret phrase); a car picture never is. Without her voice taught: no answer, and one short line why.
+  O.flatOnCar = () => !!(B.carcam && B.carcam.flat && B.carcam.flat());
+  O.checkGap = () => {
+    if (!O.enabled()) return '';
+    if (O.flatOnCar()) return 'flat';
+    if (!O.faceKnown()) return 'noFace';
+    if (!O.cameraLive()) return 'camera';
+    if (!O.faceCheckPossible()) return 'tool';
+    return '';
+  };
+  O.paused = () => O.enabled() && !O.strict() && O.faceKnown() && !O.phraseSet() && !O.faceCheckPossible() && !B.state.has('privateRoom');
   const PAUSED = B.lineSet('owner-paused', ["My camera can't check faces right now, so owner mode is paused. I'll listen to everyone for now."]);   // NEW (Wave 1)
-  let pausedSaid = false, wasPaused = false;
+  let pausedSaid = false, wasPaused = false, badgeKey = '';
   setInterval(() => {                               // say it once when owner mode pauses (and show it on the badge)
     const p = O.paused();
-    if (p !== wasPaused) O.badge();                 // (the badge remembers what it shows: wasPaused)
+    if (p !== wasPaused || badgeKeyNow() !== badgeKey) O.badge();   // (the badge remembers what it shows: wasPaused, badgeKey)
     if (!p) pausedSaid = false;
     if (p && !pausedSaid && B.faces && B.faces.people && B.faces.people().length) { pausedSaid = true; const l = PAUSED.pick(); B.sayLine(l.id, l.text); }
   }, 2000);
 
-  /* ---------- the mode (kept for 8 hours, then back to owner mode; "let them drive" for 2 hours) ---------- */
-  O.MODE_MS = 8 * 3600000;
+  /* ---------- the mode (friends mode ends by itself at 3 AM or after 6 hours; "let them drive" after 2 hours) ---------- */
+  O.MODE_MS = 6 * 3600000;                          // v14.8: 6 hours (was 8)
+  O.FRIENDS_END_HOUR = 3;                           // v14.8: ...or at 3 AM, whichever comes first
   O.DRIVE_MS = 2 * 3600000;                         // Wave 1 (I6): "let them drive" ends by itself
+  // why friends mode that started at `at` is over by `now` ('' = not over)
+  O.friendsOver = (at, now) => {
+    if (now - at > O.MODE_MS) return '6 hours';
+    const end = new Date(at); end.setHours(O.FRIENDS_END_HOUR, 0, 0, 0);
+    if (end.getTime() <= at) end.setDate(end.getDate() + 1);
+    return now >= end.getTime() ? '3 AM' : '';
+  };
   let st = B.store.get('ownerMode', null);
-  if (!st || Date.now() - (st.at || 0) > O.MODE_MS) st = { mode: 'owner', letDrive: false, at: Date.now() };
+  if (!st || Date.now() - (st.at || 0) > O.MODE_MS || (st.mode === 'friends' && O.friendsOver(st.at || 0, Date.now()))) st = { mode: 'owner', letDrive: false, at: Date.now() };
   // checked every time (the page may stay open for days with the helper on)
   const fresh = () => {
-    const age = Date.now() - (st.at || 0);
-    if (st.mode === 'friends' && age > O.MODE_MS) { setMode('owner', false); B.log('owner: friends mode ended by itself (8 hours)'); }
+    const why = st.mode === 'friends' ? O.friendsOver(st.at || 0, Date.now()) : '';
+    if (why) { setMode('owner', false); B.log('owner: friends mode ended by itself (' + why + ')'); }
     else if (st.letDrive && Date.now() - (st.driveAt || st.at || 0) > O.DRIVE_MS) { st = { mode: st.mode, letDrive: false, at: st.at }; B.store.set('ownerMode', st); O.badge(); B.emit('owner-mode', { mode: st.mode, letDrive: false }); B.log('owner: "let them drive" ended by itself (2 hours)'); }
     return st;
   };
@@ -77,11 +108,14 @@
     B.emit('owner-mode', { mode: st.mode, letDrive: st.letDrive });
   };
   O.setMode = setMode;
+  const badgeKeyNow = () => [O.paused(), O.gateOn(), O.strict() ? O.checkGap() : '', st.mode, st.letDrive].join('|');
   O.badge = () => {
     if (!B.eyes) return;
-    wasPaused = O.paused();
+    wasPaused = O.paused(); badgeKey = badgeKeyNow();
     if (wasPaused) { B.eyes.badge('owner', 'Owner mode paused', '#9fb3c8'); return; }
-    if (!O.active()) { B.eyes.badge('owner', null); return; }
+    if (!O.gateOn()) { B.eyes.badge('owner', null); return; }
+    if (st.mode !== 'friends' && O.friendWindow && O.friendWindow()) { B.eyes.badge('owner', 'A friend may talk', '#7dff9a'); return; }   // v14.8 (R12)
+    if (O.strict() && st.mode !== 'friends' && O.checkGap() && !(O.voiceUsable && O.voiceUsable())) { B.eyes.badge('owner', "Owner only (can't check)", '#9fb3c8'); return; }   // v14.8 (R17: her voice can check her too)
     B.eyes.badge('owner', st.mode === 'friends' ? (st.letDrive ? 'Friends mode: all can drive' : 'Friends mode') : 'Owner mode', st.mode === 'friends' ? '#7dff9a' : '#ffd36f');
   };
 
@@ -112,7 +146,29 @@
     // NEW (Wave 1): no camera words in her room; picture questions in friends mode; a drive command is never replayed
     privateNo: L3(['Sorry, only {owner} can ask me that!', "That's a grown-up button! Ask your mom."]),
     noPicture: L3(["Only {owner} can ask me picture questions. But I can chat with you!", 'My camera questions are for {owner} only. Want a joke instead?']),
-    seeYouRepeat: L3(['There you are, boss! Tell me again, and I will do it.'])
+    seeYouRepeat: L3(['There you are, boss! Tell me again, and I will do it.']),
+    // v14.8 strict (her own words): no face check = no answer, and why
+    strictCantSee: L3(["I can't see you, so I can't answer. Please look at me."]),
+    strictCamera: L3(['My camera is off, so I only answer when I can see you.']),
+    strictNoFace: L3(["I don't know your face yet. Please add your photo in my settings."]),
+    strictLost: L3(["I don't know your face anymore. Please add your photo again."]),
+    strictTool: L3(["My camera can't check faces right now, so I only answer when I can see you."]),
+    strictFlat: L3(["I'm lying flat, so I can't see you. Please teach me your voice in my settings."]),   // v14.8b: flat on the car, her voice not taught
+    // v14.8 (R11, her exact words first): a non-owner who asks or commands. The 2nd and 3rd are for someone who keeps trying.
+    boss: L3(["I'm sorry, you are not my boss. {owner} is my boss, and I listen to her commands only.",
+      'Sorry again, you are not my boss. {owner} is my boss, and I only listen to her commands.',
+      'I know you want to try, but you are not my boss. {owner} is my boss, and I listen to her commands only.'],
+    [['மன்னிக்கணும், நீங்க என் பாஸ் இல்ல. {owner} தான் என் பாஸ், அவங்க சொல்றத மட்டும் தான் நான் கேப்பேன்.', 'Mannikkanum, neenga en boss illa. {owner} thaan en boss, avanga solratha mattum thaan naan keppen.'],
+      ['மறுபடியும் சாரி, நீங்க என் பாஸ் இல்ல. {owner} தான் என் பாஸ். அவங்க சொன்னா மட்டும் தான் கேப்பேன்.', 'Marupadiyum sorry, neenga en boss illa. {owner} thaan en boss. Avanga sonna mattum thaan keppen.']],
+    [['క్షమించండి, మీరు నా బాస్ కాదు. {owner} గారు నా బాస్, ఆమె మాట మాత్రమే నేను వింటాను.', 'Kshaminchandi, meeru naa boss kaadu. {owner} garu naa boss, aame maata maatrame nenu vintaanu.'],
+      ['మళ్ళీ సారీ, మీరు నా బాస్ కాదు. {owner} గారు నా బాస్. ఆమె చెప్తేనే చేస్తాను.', 'Malli sorry, meeru naa boss kaadu. {owner} garu naa boss. Aame cheptene chestaanu.']]),
+    // v14.8 (R17): her voice was checked, and I'm not sure it's her
+    voiceUnsure: L3(["I'm not sure it's you. Look at me for a second."]),
+    voiceAgain: L3(["I'm not sure it's you. Please say it again, a little closer to me."]),
+    // v14.8 (R12): "let my friend talk to you for a minute"
+    friendOn: L3(['Okay! Your friend can talk to me for {mins}.']),
+    friendOff: L3(["Time's up! Back to {owner}."]),
+    friendEnd: L3(['Okay! Back to {owner}.'])
   };
   O.line = (group, lang, vars) => {
     const g = O.LINES[group];
@@ -126,6 +182,20 @@
     return { id: 'owner-' + group + '-' + (i + 1) + (useLang === 'en' ? '' : '-' + useLang), text: text };
   };
   const sayL = (group, lang, vars, opts) => { const l = O.line(group, lang, vars); return B.sayLine(l.id, l.text, opts); };
+  // v14.8 (R11): the boss line, her exact words the first time; a little different when the same person keeps trying
+  const tries = {};                                 // who -> {n, at}
+  O.BOSS_MS = 3 * 60000;
+  O.bossLine = (lang, who) => {
+    const g = O.LINES.boss, key = String(who || '?').toLowerCase(), t = B.now();
+    const r = tries[key] && t - tries[key].at < O.BOSS_MS ? tries[key] : { n: 0 };
+    tries[key] = { n: r.n + 1, at: t };
+    const list = (lang && lang !== 'en' && g[lang] && g[lang].length) ? g[lang] : g.en, useLang = list === g.en ? 'en' : lang;
+    const i = r.n === 0 || list.length === 1 ? 0 : 1 + ((r.n - 1) % (list.length - 1));
+    const raw = list[i];
+    let text = typeof raw === 'string' ? raw : (B.lang ? B.lang.line(useLang, { native: raw[0], roman: raw[1] }) : raw[1]);
+    text = text.replace(/\{owner\}/g, O.name());
+    return { id: 'owner-boss-' + (i + 1) + (useLang === 'en' ? '' : '-' + useLang), text: text };
+  };
 
   /* ---------- the secret phrase: only a salted SHA-256 of it is kept on this phone ---------- */
   // (a tiny SHA-256, so checking a phrase needs no waiting; the standard algorithm)
@@ -169,6 +239,8 @@
   O.seenAt = (name) => seen[String(name || '').toLowerCase()] || null;
   O.forgetPresence = () => { ownerAt = -1e12; ownerMainAt = -1e12; phraseUntil = 0; pending = null; };   // (tests; also "she left")
   O.present = (forDrive) => B.now() - (forDrive ? ownerMainAt : ownerAt) <= O.seenMs() || B.now() < phraseUntil;
+  // v14.8b (N2, QA): someone else is in front of me too (a guest I know or a face I don't), in my latest look (6 s)
+  O.othersHere = () => B.now() - lastLook.at < 6000 && lastLook.list.some((f) => !isOwner(f.name));
   const mainOf = (list) => list.reduce((m, f) => (!m || (f.main && !m.main) || (f.box && m.box && !m.main && f.box.width * f.box.height > m.box.width * m.box.height) ? f : m), null);
   function record(e) {
     const list = (e && e.faces) || [];
@@ -239,20 +311,24 @@
     'see: stop following', 'game: stop', 'gossip: off', 'translator: off', 'referee: stop game', 'tutor: stop', 'game: race finish', 'screen: close', 'praise', 'loyal to Latha',
     'kid: answer', 'kid: private room', 'owner: who is boss', 'table: on', 'music: pause', 'music: resume', 'music: next', 'music: louder', 'music: quieter', 'music: volume n',
     'video: bigger', 'video: smaller', 'video: back to face', 'kitchen: next', 'kitchen: back', 'kitchen: repeat', 'kitchen: ingredients', 'kitchen: timer', 'kitchen: step n', 'kitchen: done',
-    'photo: stop', 'fun: stop simon', 'repeat']);
+    'photo: stop', 'fun: stop simon', 'repeat', 'party: skip', 'party: timer left',   // v14.8: skip a story, "how much time is left?" (anyone)
+    'errand: reply', 'help: control']);   // v14.8: the answer to her errand message (whoever is there), "next" while I read my list
   // (Wave 1, I6: the real names of every command that drives the car by itself: "find" turns up to 10 times,
   //  "dance" with no song, "yes" to "Am I on my home spot?")
   const DRIVE = new Set(['music: dance', 'fun: dance', 'see: follow', 'see: come here', 'see: face me', 'see: find', 'task: hi everyone', 'again', 'undo', 'game: race', 'game: race go', 'game: simon command',
     'game: hide and seek', 'game: you lead', 'route: go', 'route: go home', 'route: home yes']);
   const ADMIN = new Set(['owner: friends on', 'owner: friends off', 'owner: let drive', 'owner: only me drive', 'memory: forget all', 'memory: forget yes', 'list: clear', 'list: clear yes',
-    'gossip: on', 'route: learn', 'route: arrived', 'route: forget', 'route: at home', 'table: off', 'kid: holiday', 'kid: helper on', 'kid: helper off', 'kid: visit now', 'kid: report', 'fun: forget guests']);
+    'gossip: on', 'route: learn', 'route: arrived', 'route: forget', 'route: at home', 'table: off', 'kid: holiday', 'kid: helper on', 'kid: helper off', 'kid: visit now', 'kid: report', 'fun: forget guests',
+    'owner: friend window', 'party: story', 'party: timer start', 'party: timer pause', 'party: timer resume', 'party: timer cancel',   // v14.8: hers only
+    'errand: go', 'errand: where is', 'errand: forget where', 'errand: what did they say',
+    'spend: set credits', 'spend: monthly', 'spend: how much used', 'spend: left', 'spend: last', 'spend: hard questions', 'spend: set limit', 'spend: keep going', 'loud: on', 'loud: off']);
   // Wave 1 (C16 a): questions that send a camera picture to Claude are hers only in friends mode (a setting can allow guests)
   const PICTURE = new Set(['see: describe', 'see: find', 'tutor: homework photo']);
   const COMPARE = /\b(tallest|biggest|longest|most|highest|stack|tower|count|how many|winning side|more)\b/;
   O.isPictureAsk = (target, n) => PICTURE.has(target) || (target === 'referee: judge' && COMPARE.test(n || ''));
   O.guestPictures = () => !!B.setting('guestPictures', false);
   // a guest's Claude turn in friends mode may not send a picture (Claude's look tool checks this)
-  O.guestPictureBlocked = () => O.active() && O.mode() === 'friends' && O.claudeGuest() && !O.guestPictures();
+  O.guestPictureBlocked = () => O.gateOn() && O.mode() === 'friends' && O.claudeGuest() && !O.guestPictures();
   O.classes = { ALWAYS: ALWAYS, DRIVE: DRIVE, ADMIN: ADMIN, PICTURE: PICTURE };
   const STOPISH = /^(?:please |hey |oh |ok |okay )?(?:stop|halt|freeze|whoa|woah|wait|enough|stay|quiet|be quiet|shush|shut up|hold on|stop it|stop moving|stop the car|stop driving|stop talking|nirutthu|niruthu|aapu|aagu)(?: (?:it|now|please|everything|all|right now|bujji|buji|robot|robo))*$/;
   const STOPLIKE = /^(?:please |hey |oh |ok |okay )?(?:stop|halt|freeze)(?: [\p{L}\p{N}]+){0,4}$|^(?:i am |im |we are |were )?(?:done|finished|all done)$/u;   // "stop the music", "stop following me", "done": for everyone
@@ -281,6 +357,10 @@
     return { target: target, kind: O.classify(target, n) };
   };
 
+  /* ---------- v14.8 (R17): her voice (brain/voiceid.js fills these in; without it: her face only, as before) ---------- */
+  O.voiceUsable = () => false;                      // can her voice check her right now?
+  O.voiceSays = async () => '';                     // the phrase just heard: 'her' / 'other' / 'unsure' / '' (no check)
+
   /* ---------- the gate: every heard command passes here first (only "stop everything" comes before) ---------- */
   let pass = null, guestSync = false, claudeGuestUntil = 0, pending = null;
   O.claudeGuest = () => B.now() < claudeGuestUntil;
@@ -288,10 +368,10 @@
     guestSync = true; Promise.resolve().then(() => { guestSync = false; });   // moves started right now come from a guest
     if (toClaude) claudeGuestUntil = B.now() + 45000;
   };
-  O.claudeMayDrive = () => !O.active() || O.mode() === 'owner' || O.letDrive() || !O.claudeGuest();
+  O.claudeMayDrive = () => !O.gateOn() || O.mode() === 'owner' || O.letDrive() || !O.claudeGuest();
   // Every car move (brain, the page's drive words, Claude's drive tool) checks this; the drive pad is a touch, so it is allowed.
   B.car.addGuard((cmd, source) => {
-    if (!O.active() || source === 'pad' || O.letDrive()) return '';
+    if (!O.gateOn() || source === 'pad' || O.letDrive()) return '';
     if (guestSync) return 'owner only';
     if (source === 'claude' && O.claudeGuest()) return 'owner only';
     return '';
@@ -302,14 +382,14 @@
       if (scanning || (ctx && ctx.ownerPass)) return null;
       // Wave 1 (I4): in her room the camera is off on purpose, so the gate never says "come in front of my camera"
       // there: her own and other kid-safe commands pass; driving and her mom's settings need the secret phrase.
-      if (B.state.has('privateRoom') && O.setUp()) {
+      if (B.state.has('privateRoom') && (O.setUp() || O.strict())) {   // v14.8: strict too (her room never asks for a face)
         if (isPhrase(n)) return { why: 'phrase' };
         const k = O.kindOf(raw, ctx);
         if (k.kind === 'always' || B.now() < phraseUntil) return null;
         if (k.kind === 'drive' || k.kind === 'admin') return { why: 'private', kind: k.kind };
         return null;
       }
-      if (!O.active()) return null;
+      if (!O.gateOn()) return null;
       if (pass && B.now() < pass.until && pass.n === n) { pass = null; return null; }
       if (isPhrase(n)) return { why: 'phrase' };
       const k = O.kindOf(raw, ctx);
@@ -319,7 +399,7 @@
         claudeGuestUntil = 0;
         return null;
       }
-      if (O.mode() === 'friends') {
+      if (O.mode() === 'friends' || O.friendWindow()) {   // v14.8 (R12): a friend's few minutes work like friends mode
         if (k.kind === 'drive' && !O.letDrive()) return { why: 'drive', kind: k.kind };
         if (k.kind === 'admin') return { why: 'admin', kind: k.kind };
         if (O.isPictureAsk(k.target, B.norm(raw || n)) && !O.guestPictures()) return { why: 'picture', kind: k.kind };   // C16 a
@@ -332,18 +412,56 @@
       if (a.why === 'phrase') { phraseUntil = B.now() + O.PHRASE_MS; ownerAt = Math.max(ownerAt, B.now() - 1); B.emit('owner-seen', { at: B.now(), by: 'phrase' }); if (B.eyes) B.eyes.mood('love', 1400); B.caption(''); return sayL('phraseOk', 'en'); }
       if (a.why === 'private') { if (B.eyes) B.eyes.mood('wink', 900); return sayL('privateNo', 'en'); }
       if (a.why === 'picture') { if (B.eyes) B.eyes.mood('wink', 900); B.emit('owner-refused', { why: 'picture', who: '' }); return sayL('noPicture', heardLang()); }
+      // v14.8 (R17): her voice first (it may still be working out the phrase just heard: at most 1.2 s). Her voice = do it
+      // now. Clearly someone else = the boss line, unless her face is in front of me. Not sure = her face decides.
+      const vs = await O.voiceSays();
+      if (vs === 'her') { pending = null; claudeGuestUntil = 0; return O.redo(ctx.text); }
+      const voiceNo = () => { pending = null; if (B.eyes) B.eyes.mood('wink', 900); B.emit('owner-refused', { why: 'voice', who: '' }); const l = O.bossLine(heardLang(), 'a voice'); return B.sayLine(l.id, l.text); };
+      // v14.8 strict: no face check possible = no answer for anyone, and one short line why (no waiting for her face)
+      const gap = gapNow();
+      if (gap && vs === 'other') return voiceNo();
+      if (gap && vs === 'unsure') { pending = null; if (B.eyes) B.eyes.mood('puzzled', 1500); B.emit('owner-refused', { why: 'voice unsure: ' + gap, who: '' }); return sayL('voiceAgain', 'en'); }
+      if (gap) { pending = null; if (B.eyes) B.eyes.mood('puzzled', 1500); B.emit('owner-refused', { why: 'strict: ' + gap, who: '' }); const l = strictLine(gap); return B.sayLine(l.id, l.text); }
       // (v14.6: if my own look is busy right now, the camera's latest look, a moment old, answers instead, so a guest in
       //  clear view hears the guest no, not "I can't see you")
       const list = (await O.look()) || (B.now() - lastLook.at < 6000 ? lastLook.list : null);
       if (O.present(a.kind === 'drive')) { await sayL('seeYou', 'en'); return O.redo(ctx.text); }
       const main = list ? mainOf(list) : null;
       if (main) return refuseFor(a, main);
+      if (vs === 'other') return voiceNo();             // v14.8 (R17): nobody in view, and clearly not her voice
       // nobody in view (or I can't look right now): ask her to come in front of the camera, then wait for her face
       pending = { text: ctx.text, kind: a.kind, why: a.why, until: B.now() + O.PENDING_MS, others: 0 };
       if (B.eyes) B.eyes.mood('puzzled', 1800);
-      return sayL('cantSee', heardLang());
+      if (vs === 'unsure') return sayL('voiceUnsure', 'en');   // v14.8 (R17): "I'm not sure it's you. Look at me for a second."
+      return O.strict() ? sayL('strictCantSee', 'en') : sayL('cantSee', heardLang());   // v14.8: her own words in strict mode
     }
   });
+  // v14.8: the line for a strict-mode gap ("I don't know your face anymore" once, after her face was lost)
+  // v14.8b: lying flat on the car, the voice check is the only check (strict or not): a gap in both modes
+  const gapNow = () => (O.strict() ? O.checkGap() : O.flatOnCar() ? 'flat' : '');
+  function strictLine(gap) {
+    if (gap === 'flat') return O.voiceUsable && O.voiceUsable() ? O.line('voiceAgain', 'en') : O.line('strictFlat', 'en');   // v14.8b
+    if (gap === 'noFace' && faceLost()) { clearLost(); return O.line('strictLost', 'en'); }
+    return O.line(gap === 'camera' ? 'strictCamera' : gap === 'tool' ? 'strictTool' : 'strictNoFace', 'en');
+  }
+
+  /* ---------- v14.8: the second check, right before any Claude call that answers a person ---------- */
+  // B.owner.claudeGate(text, kind) -> { ok: true } or { ok: false, line } (the caller speaks the line; nothing is said
+  // here). kind: 'question' (the main chat), 'deep' (the big brain), 'search', 'skill' (a module for a person).
+  O.claudeGate = (text, kind) => {
+    const OK = { ok: true };
+    if (!O.enabled()) return OK;                                  // owner mode is off
+    if (B.state.has('privateRoom')) return OK;                    // her room: the Wave 1 rules (B.claudeBlocked: no Claude there)
+    if (O.present(false)) return OK;                              // her fresh face (or her fresh secret phrase)
+    if (O.mode() === 'friends' || O.friendWindow()) return OK;    // she started friends mode (or a friend's few minutes): everyone may chat
+    if (!O.strict() && !O.canVerify() && !O.flatOnCar()) return OK;   // not strict: nothing to check her with = never locked out (v14.8b: lying flat, her voice decides)
+    const gap = gapNow();
+    if (gap) return { ok: false, line: strictLine(gap).text, why: gap };
+    const recent = B.now() - lastLook.at < 6000 ? lastLook.list : [];
+    const main = recent.length ? mainOf(recent) : null;
+    if (main && !isOwner(main.name)) { const p = main.person; return { ok: false, line: O.bossLine(p ? langOf(p) : heardLang(), p ? p.name : main.name || '?').text, why: 'someone else' }; }
+    return { ok: false, line: (O.strict() ? O.line('strictCantSee', 'en') : O.line('cantSee', heardLang())).text, why: 'not seen' };
+  };
   const heardLang = () => (B.lang && B.lang.heardLang && B.lang.heardLang() !== 'en' ? B.lang.heardLang() : 'en');
   const langOf = (p) => (p && B.lang && B.lang.langOf ? B.lang.langOf(p) : (p && p.lang) || heardLang());
   function refuseFor(a, face) {
@@ -354,7 +472,8 @@
     B.emit('owner-refused', { why: a.why, who: p ? p.name : '' });
     if (a.why === 'drive') return sayL('noDrive', lang, { name: p ? p.name : '' });
     if (a.why === 'admin') return sayL('notBoss', 'en');
-    return sayL('refuse', lang, { name: p ? p.name : '' });
+    const l = O.bossLine(lang, p ? p.name : (face && face.name) || '?');   // v14.8 (R11)
+    return B.sayLine(l.id, l.text);
   }
   function resolvePending(list, main) {
     if (!pending) return;
@@ -383,16 +502,51 @@
   B.intent({ name: 'owner: friends on', priority: 64, match: (n) => (n.split(' ').length <= 14 && FRIENDS.test(n) && !LETDRIVE.test(n) ? true : null),
     run: async () => { setMode('friends', false); if (B.eyes) B.eyes.mood('love', 1600); await sayL('friendsOn', 'en'); return sayL('driveStill', 'en', null, { listenAfter: true }); } });
   B.intent({ name: 'owner: friends off', priority: 64, match: (n) => (ENOUGH.test(n) ? true : null),
-    run: () => { if (st.mode === 'owner') return sayL('alreadyOwner', 'en'); setMode('owner', false); claudeGuestUntil = 0; if (B.eyes) B.eyes.mood('proud', 1400); return sayL('ownerOn', 'en'); } });
+    run: () => { if (O.friendWindow()) { O.closeFriendWindow(false); claudeGuestUntil = 0; return sayL('friendEnd', 'en'); } if (st.mode === 'owner') return sayL('alreadyOwner', 'en'); setMode('owner', false); claudeGuestUntil = 0; if (B.eyes) B.eyes.mood('proud', 1400); return sayL('ownerOn', 'en'); } });
   B.intent({ name: 'owner: let drive', priority: 65, match: (n) => (n.split(' ').length <= 12 && LETDRIVE.test(n) ? true : null),
     run: () => { setMode('friends', true); if (B.eyes) B.eyes.mood('victory', 1400); return sayL('letDrive', 'en'); } });
   B.intent({ name: 'owner: only me drive', priority: 65, match: (n) => (ONLYME.test(n) ? true : null),
     run: () => { if (st.mode === 'friends') setMode('friends', false); return sayL('onlyMe', 'en'); } });
+  /* ---------- v14.8 (R12): "Max, let my friend talk to you for a minute" (hers only; 1 minute unless she says more, 30 at most) ---------- */
+  let friendUntil = 0, friendEnded = true;
+  O.FRIEND_MAX_MIN = 30;
+  O.friendWindow = () => friendUntil > 0 && B.now() < friendUntil;
+  O.friendLeftMs = () => (O.friendWindow() ? friendUntil - B.now() : 0);
+  const FW_NUM = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20, thirty: 30 };
+  O.friendMinutes = (n) => {
+    if (/\bhalf (?:a |an )?minute\b/.test(n)) return 0.5;
+    const m = /\bfor (?:a |an |about |just )?(\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty)?\s*(minutes?|mins?|hours?|seconds?|secs?)\b/.exec(n);
+    if (!m) return 1;
+    const v = m[1] == null ? 1 : (FW_NUM[m[1]] != null ? FW_NUM[m[1]] : Number(m[1]));
+    const mins = /^h/.test(m[2]) ? v * 60 : /^s/.test(m[2]) ? v / 60 : v;
+    return B.clamp(mins || 1, 0.5, O.FRIEND_MAX_MIN);
+  };
+  const minsWords = (m) => (m < 1 ? Math.round(m * 60) + ' seconds' : m === 1 ? 'one minute' : (Math.round(m * 10) / 10) + ' minutes');
+  O.openFriendWindow = (mins) => { friendUntil = B.now() + mins * 60000; friendEnded = false; O.badge(); B.emit('owner-mode', { mode: st.mode, friendWindow: true }); };
+  O.closeFriendWindow = (sayIt) => {
+    const was = !friendEnded; friendUntil = 0; friendEnded = true; O.badge();
+    if (was) B.emit('owner-mode', { mode: st.mode, friendWindow: false });
+    if (was && sayIt) sayL('friendOff', 'en');
+    return was;
+  };
+  const FRIEND_TALK = /^(?:please |okay |ok )?(?:(?:can you |could you |will you )?let |you can let )?(?:my|our|this|the|her|his) (?:friend|friends|guest|guests|cousin|cousins|neighbou?r|sister|brother|mom|mother|dad|father|aunt|aunty|auntie|uncle|colleague|family)(?: here)? (?:talk|speak|chat) (?:to|with) you\b|^(?:please )?let (?:him|her|them) (?:talk|speak|chat) (?:to|with) you\b|\b(?:talk|speak|chat) (?:to|with) my (?:friend|friends|guest|guests) for\b|^(?:my|our) (?:friend|guest) (?:wants to|would like to) (?:talk|speak|chat) (?:to|with) you\b/;
+  B.intent({ name: 'owner: friend window', priority: 66, match: (n) => (n.split(' ').length <= 16 && FRIEND_TALK.test(n) ? { mins: O.friendMinutes(n) } : null),
+    run: (a) => { O.openFriendWindow(a.mins); if (B.eyes) B.eyes.mood('love', 1200); const l = O.line('friendOn', 'en'); return B.sayLine(l.id, l.text.replace('{mins}', minsWords(a.mins)), { listenAfter: true }); } });
+  // the end of a friend's minutes: "Time's up! Back to Latha." (when I'm not in the middle of an answer; a STOP ends it quietly)
+  setInterval(() => {
+    if (friendEnded || O.friendWindow()) return;
+    const hs = B.hostState();
+    if ((hs.speaking || hs.thinking) && B.now() - friendUntil < 20000) return;
+    O.closeFriendWindow(true);
+  }, 500);
+  B.skill({ id: 'owner: friend window', busy: () => O.friendWindow(), stop: () => { O.closeFriendWindow(false); } });
+
   B.intent({ name: 'owner: who is boss', priority: 40, match: (n) => (/^(?:who is your (?:boss|owner)|whos your (?:boss|owner)|who do you listen to|who is the boss|whos the boss)$/.test(n) ? true : null), run: () => sayL('whoBoss', 'en') });
 
   /* ---------- what Claude is told ---------- */
   B.promptPart(() => {
-    if (!O.active()) return '';
+    if (!O.gateOn()) return '';
+    if (st.mode !== 'friends' && O.friendWindow()) return 'A FRIEND of ' + O.name() + ' may talk with you for a few minutes now (she said so): chat warmly, kid-safe. Do not use the drive or run_plan tools for them.';
     if (st.mode !== 'friends') return 'OWNER MODE: you take requests only from ' + O.name() + ' right now (others get a funny loyal no before they reach you).';
     const drive = O.letDrive() ? 'Everyone may ask you to drive right now (she said "let them drive").'
       : 'Driving is only for ' + O.name() + ': if anyone else asks you to move, do not use the drive or run_plan tools; say kindly that only ' + O.name() + ' can drive you.';
@@ -424,6 +578,7 @@
     if (!O.settingsLocked()) return false;
     const ui = B.ui;
     const msg = ui.hint('Locked: only ' + O.name() + ' can change ' + what + '.');
+    msg.style.minHeight = '4.2em';                  // v14.8b: room for its longest line (3 lines), so the two buttons below never move
     box.appendChild(msg);
     box.appendChild(ui.row([ui.button('Unlock (look at my camera)', async () => { msg.textContent = 'Looking for you...'; const ok = await O.unlockSettings(); if (ok) rebuild(); else msg.textContent = "I couldn't see you. Look straight at my camera, or say your secret phrase, or hold the button below for 10 seconds."; }, true),
       O.holdButton('Hold 10 seconds to unlock', () => { O.unlockByHold(); rebuild(); })]));
@@ -438,7 +593,7 @@
     outer.appendChild(box);
     const draw = () => {
       box.textContent = '';
-      const h = ui.hint('My name is ' + B.name() + '. Say "' + B.name() + '", then your question. ("Bujji" still works for a while.)'); h.setAttribute('data-keep-name', '1'); box.appendChild(h);
+      const h = ui.hint('My name is ' + B.name() + '. Say "' + B.name() + '", then your question. (My old name still works for a while.)'); box.appendChild(h);   // v14.7: the old name is never shown
       if (O.lockedView(box, 'my name', draw)) return;
       const inp = ui.el('input', { type: 'text', autocomplete: 'off', maxlength: '20', placeholder: B.NAME_DEFAULT });
       inp.value = B.name();
@@ -454,10 +609,13 @@
     };
     draw();
   }, 11);
-  B.settingsSection('Owner mode (just for fun)', (box) => {
+  B.settingsSection('Owner mode (who I listen to)', (box) => {   // v14.8b (N4, QA): was "(just for fun)"; strict owner-only is a real protection now
     const ui = B.ui;
-    box.appendChild(ui.hint('Owner mode: I obey only you, when I can see your face. "Bujji, these are my friends, talk to them" = friends mode. "Bujji, that\'s enough" = owner mode again. Driving stays yours until you say "let them drive" (for 2 hours at most). Anyone can always say STOP. I can\'t tell voices apart: while your face is in view, I trust the voice I hear.'));
+    box.appendChild(ui.hint('Owner mode: I obey only you, when I can see your face. "Bujji, these are my friends, talk to them" = friends mode (it ends by itself at 3 AM or after 6 hours). "Bujji, that\'s enough" = owner mode again. Driving stays yours until you say "let them drive" (for 2 hours at most). Anyone can always say STOP. I can\'t tell voices apart: while your face is in view, I trust the voice I hear.'));
     if (O.paused()) box.appendChild(ui.row([ui.hint('Owner mode is PAUSED: my camera or my face tool is not working, so I listen to everyone for now.'), ui.button('Try the face tool again', () => O.retryFaceTool())]));
+    const gap = O.strict() ? O.checkGap() : '';   // v14.8
+    if (gap === 'flat') box.appendChild(ui.hint('Lying flat on the car: my camera sees only the ceiling, so I know you only by your voice (or your secret phrase), never by a car picture. ' + (O.voiceUsable && O.voiceUsable() ? 'Your voice is taught.' : 'Your voice is not taught yet, so I answer nobody right now (STOP still works for everyone): teach it under "Know me by my voice".')));   // v14.8b
+    else if (gap) box.appendChild(ui.row([ui.hint('Strict: ' + (gap === 'noFace' ? 'your face is not added yet' : gap === 'camera' ? 'my camera is off' : 'my face tool is not working') + ', so I answer nobody right now (STOP still works for everyone).'), gap === 'tool' ? ui.button('Try the face tool again', () => O.retryFaceTool()) : ui.el('span')]));
     const inner = ui.el('div');
     box.appendChild(inner);
     const rebuild = () => { inner.textContent = ''; build(inner); };
@@ -467,13 +625,14 @@
   function build(box) {
     const ui = B.ui;
     box.appendChild(ui.check('Owner mode on', 'ownerOnly', true, () => O.badge()));
+    box.appendChild(ui.check('Only answer me (strict): when I can\'t see your face, I answer nobody (STOP always works)', 'ownerStrict', true, () => O.badge()));   // v14.8
     const names = (B.faces && B.faces.people ? B.faces.people() : []).map((p) => [p.name, p.name]);
     if (names.length) box.appendChild(ui.select('The owner (from the faces I know)', 'ownerName', 'Latha', names.some((x) => x[0] === O.name()) ? names : [[O.name(), O.name()]].concat(names), () => O.badge()));
     const st3 = ui.hint('');
-    const show = () => { st3.textContent = (O.faceKnown() ? 'Your face: added.' : 'Your face is not added yet (add it under "Faces at the door", named ' + O.name() + '), so owner mode is off for now.') + (O.phraseSet() ? ' Secret phrase: set (only a scrambled copy is kept).' : ' Secret phrase: not set.') + ' Now: ' + (st.mode === 'friends' ? 'friends mode' + (st.letDrive ? ', friends can drive' : '') : 'owner mode') + '.'; };
+    const show = () => { st3.textContent = (O.faceKnown() ? 'Your face: added (I never forget it by myself).' : 'Your face is not added yet (add it under "Faces at the door", named ' + O.name() + '), so ' + (O.strict() ? 'I answer nobody until you add it (strict).' : 'owner mode is off for now.')) + (O.phraseSet() ? ' Secret phrase: set (only a scrambled copy is kept).' : ' Secret phrase: not set.') + ' Now: ' + (st.mode === 'friends' ? 'friends mode' + (st.letDrive ? ', friends can drive' : '') : 'owner mode') + '.'; };
     show(); box.appendChild(st3);
     const inp = ui.el('input', { type: 'password', autocomplete: 'off', placeholder: 'a short phrase only you know' });
-    box.appendChild(ui.el('label', { text: 'Secret phrase (backup when my camera can\'t see you): say "Bujji, <phrase>"' })); box.appendChild(inp);
+    box.appendChild(ui.el('label', { text: 'Secret phrase (optional backup when my camera can\'t see you): say "Bujji, <phrase>". Anyone nearby can overhear a spoken phrase, so set one only if you need it.' })); box.appendChild(inp);
     box.appendChild(ui.row([ui.button('Save phrase', () => { const ok = O.setPhrase(inp.value); inp.value = ''; st3.textContent = ok ? 'Saved. Only a scrambled copy is kept on this phone.' : 'Please use at least 4 letters.'; setTimeout(show, 2500); }),
       ui.confirmButton('Remove phrase', 'Tap again to remove', () => { O.clearPhrase(); show(); }),
       ui.button(st.mode === 'friends' ? 'Back to owner mode' : 'Friends mode now', () => { setMode(st.mode === 'friends' ? 'owner' : 'friends', false); show(); })]));
@@ -481,7 +640,30 @@
     box.appendChild(ui.check('In friends mode, guests may ask picture questions too ("what do you see?", "find the...", homework photos)', 'guestPictures', false));
     box.appendChild(ui.row([ui.button('Lock again', () => { O.lockSettings(); box.textContent = ''; if (!O.lockedView(box, 'owner mode', () => { box.textContent = ''; build(box); })) build(box); })]));
   }
-  B.on('faces-changed', () => O.badge());
+  /* ---------- v14.8: her face must never quietly disappear: if it does, I tell her once ---------- */
+  // (faces.js never forgets the owner's face by its day timer; this covers "Delete all faces", "Forget" and a lost database)
+  const faceLost = () => !!B.store.get('ownerFaceLost', false);
+  const clearLost = () => B.store.del('ownerFaceLost');
+  O.faceLost = faceLost;
+  let hadFace = !!B.store.get('ownerFaceHad', false);
+  B.on('faces-changed', () => {
+    O.badge();
+    if (O.faceKnown()) { if (!hadFace) { hadFace = true; B.store.set('ownerFaceHad', true); } if (faceLost()) clearLost(); return; }
+    if (hadFace && O.enabled()) { B.store.set('ownerFaceLost', true); B.log('owner: her face is no longer in my face list'); }
+    if (hadFace) { hadFace = false; B.store.set('ownerFaceHad', false); }
+  });
+  // said once, out loud, the next quiet moment I'm awake (not in her daughter's room, never as a pop-up)
+  O.lostTick = () => {
+    if (!faceLost() || !O.strict() || B.state.has('privateRoom')) return false;
+    if (O.faceKnown()) { clearLost(); return false; }
+    const hs = B.hostState();
+    if (hs.mode !== 'awake' || hs.speaking || hs.thinking || hs.settingsOpen || B.busy()) return false;
+    const l = strictLine('noFace');
+    B.sayLine(l.id, l.text);
+    return true;
+  };
+  setInterval(() => { try { O.lostTick(); } catch (e) { /* ignore */ } }, 2000);
   B.on('host', () => O.badge());
+  B.on('setting', (e) => { if (e && /^owner|^\*$/.test(e.name || '')) O.badge(); });   // v14.8: the badge follows her switches at once
   setTimeout(() => O.badge(), 0);
 })();

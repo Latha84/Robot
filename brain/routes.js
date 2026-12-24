@@ -220,6 +220,8 @@
   let ask = null;                                             // {name, opts, until}: "Am I on my home spot?"
   R.ASK_MS = 20000;
   R.asking = () => (ask && B.now() < ask.until ? ask.name : '');
+  // v14.7: the question is a skill: a STOP drops it, so a "yes" after a STOP never drives
+  B.skill({ id: 'route: question', busy: () => !!R.asking(), stop: () => { ask = null; } });
   R.go = async (name, opts) => {
     opts = opts || {};
     const r = R.get(name);
@@ -248,7 +250,15 @@
     setWhere(null, 'driving a way');
     for (const mv of moves) {
       if (!me.alive || run !== me) return { ok: false, why: 'stopped' };
-      const res = await step(mv, Math.min(mv.speed || speed, speed));
+      let res = await step(mv, Math.min(mv.speed || speed, speed));
+      // v14.8 (G5, errands in a crowd): opts.waitClear = ms. Something in front of me: I wait and try that move again
+      // (a few times), instead of giving up at once. A person's STOP still ends it at once.
+      for (let tries = 0; opts.waitClear && (res.why === 'obstacle' || res.why === 'wall' || res.why === 'holding') && tries < (opts.waitTries || 3); tries++) {
+        if (opts.onWait) { try { opts.onWait(tries + 1); } catch (e) { /* ignore */ } }
+        await B.sleep(opts.waitClear);
+        if (!me.alive || run !== me) return { ok: false, why: 'stopped' };
+        res = await step(mv, Math.min(mv.speed || speed, speed));
+      }
       if (res.why !== 'done') {
         if (run === me) { run = null; B.state.set('route', false); if (B.eyes) B.eyes.badge('route', null); }
         if (!opts.quiet && res.why !== 'stop') await B.say(res.why === 'edge' ? 'Whoa, an edge! I stopped. Please help me!' : res.why === 'obstacle' ? 'Something is in my way, so I stopped here. Can you help me?' : 'I had to stop. Can you help me?');

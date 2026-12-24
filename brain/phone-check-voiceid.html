@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<title>Max voice ID: 2-minute iPhone check</title>
+<style>
+body { margin: 0; background: #0d1830; color: #f4f7ff; font: 20px/1.45 -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 16px 16px 60px; }
+h1 { font-size: 28px; margin: 6px 0 8px; }
+button { font: inherit; font-size: 24px; font-weight: 800; min-height: 72px; width: 100%; border-radius: 18px; border: 0; background: #6ff3ff; color: #06263a; margin: 10px 0; }
+button:disabled { opacity: .35; }
+.box { background: #15244a; border: 2px solid #2a3d6e; border-radius: 18px; padding: 12px 14px; margin: 10px 0; }
+.meter { height: 18px; background: #0b1428; border-radius: 99px; overflow: hidden; margin: 8px 0; }
+.meter i { display: block; height: 100%; width: 0; background: #53e08a; }
+.ok { color: #53e08a; font-weight: 800; } .bad { color: #ff7a7a; font-weight: 800; } .soft { color: #b9c6e6; font-size: 17px; }
+pre { white-space: pre-wrap; font-size: 15px; color: #b9c6e6; }
+</style>
+</head>
+<body>
+<main>
+<h1>Max voice ID: 2-minute iPhone check</h1>
+<p class="soft">Checks two things on this iPhone. Nothing is recorded or kept, and no voice leaves the phone. Step 2 downloads the public voice-ID model (about 41 MB, once).</p>
+
+<div class="box">
+  <b>1. Can Max's ears and the voice-ID "tap" listen at the same time?</b>
+  <button id="b1" type="button">Start: then say "Max, what time is it?"</button>
+  <div>Ears (speech recognition) heard: <span id="heard">-</span></div>
+  <div>Tap (microphone copy) level:</div><div class="meter"><i id="lvl"></i></div>
+  <div id="r1" class="soft">Press Start, then talk for about 5 seconds.</div>
+</div>
+
+<div class="box">
+  <b>2. How fast is the voice-ID model on this phone?</b>
+  <button id="b2" type="button">Load the model and time it</button>
+  <div id="r2" class="soft">Press the button (Wi-Fi please).</div>
+</div>
+
+<pre id="log"></pre>
+<script src="voiceid-core.js"></script>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id), log = (s) => { $('log').textContent += s + '\n'; };
+  const C = window.VoiceIdCore;
+  /* ---------- 1. ears + tap together ---------- */
+  $('b1').onclick = async () => {
+    $('b1').disabled = true; let heard = '', maxLvl = 0, recErr = '', stream = null, ctx = null;
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { $('r1').innerHTML = '<span class="bad">This browser has no speech recognition.</span>'; return; }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const an = ctx.createAnalyser(); ctx.createMediaStreamSource(stream).connect(an);
+      const buf = new Uint8Array(1024);
+      (function step() { if (!stream) return; an.getByteTimeDomainData(buf); let s = 0; for (const v of buf) { const x = (v - 128) / 128; s += x * x; } const l = Math.min(1, Math.sqrt(s / buf.length) * 6); maxLvl = Math.max(maxLvl, l); $('lvl').style.width = Math.round(l * 100) + '%'; requestAnimationFrame(step); })();
+      log('tap open: ' + ctx.sampleRate + ' Hz');
+    } catch (e) { log('tap failed: ' + (e && e.name)); }
+    const rec = new SR(); rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = false;
+    rec.onresult = (ev) => { heard = Array.from(ev.results).map((r) => r[0].transcript).join(' '); $('heard').textContent = heard; };
+    rec.onerror = (ev) => { recErr = ev.error || 'error'; log('ears error: ' + recErr); };
+    rec.start(); log('ears started');
+    await new Promise((r) => setTimeout(r, 7000));
+    try { rec.stop(); } catch (e) { /* ignore */ }
+    await new Promise((r) => setTimeout(r, 1200));
+    if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; try { ctx && ctx.close(); } catch (e) { /* ignore */ }
+    const earsOk = !!heard && !recErr, tapOk = maxLvl > 0.05;
+    $('r1').innerHTML = (earsOk && tapOk ? '<span class="ok">Both work together.</span>' : '<span class="bad">' + (!earsOk ? 'The ears did not hear words' + (recErr ? ' (' + recErr + ')' : '') + '. ' : '') + (!tapOk ? 'The tap got no sound.' : '') + '</span>') +
+      '<br><span class="soft">Tell the coordinator: ears ' + (earsOk ? 'OK' : 'NO') + ', tap ' + (tapOk ? 'OK' : 'NO') + ' (level ' + maxLvl.toFixed(2) + ').</span>';
+    log('RESULT ears=' + earsOk + ' tap=' + tapOk + ' level=' + maxLvl.toFixed(2) + ' heard="' + heard + '"');
+    $('b1').disabled = false;
+  };
+  /* ---------- 2. model speed (the same pinned files as voiceid.js) ---------- */
+  const CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+  const PIN = {
+    ort: [CDN + 'ort.wasm.min.js', 'sha384-6hgW9I+eQKl5CrHLstudPd4L3E2eTYHm+qNKvf4pI+RZnfBJILOHAiaalHV+trgG'],
+    mjs: [CDN + 'ort-wasm-simd-threaded.mjs', 'sha384-SyfqCcawqO3udRV2twBwYuuR4Wh7Nj/yfAxyfN6UltDOh5VTrJH4aT9HfEvthS02'],
+    wasm: [CDN + 'ort-wasm-simd-threaded.wasm', 'sha384-t24pimTffN4djMKJaYLDupLzilNBHTgwqbjacQNJObCC4RrMH4UjfZgDkwHEU04k'],
+    model: ['https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/main/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx', 'sha384-hZ33SJ/UljQonZcxv4pZfTFtdjB7lGDovdW+AUQrS2ppUlzNHgA+/tbvi4SpviOk']
+  };
+  const b64 = (buf) => { let s = ''; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); };
+  const verified = async (url, sri) => { const buf = await (await fetch(url, { mode: 'cors', credentials: 'omit' })).arrayBuffer(); if ('sha384-' + b64(await crypto.subtle.digest('SHA-384', buf)) !== sri) throw new Error('fingerprint mismatch: ' + url.split('/').pop()); return buf; };
+  $('b2').onclick = async () => {
+    $('b2').disabled = true; $('r2').textContent = 'Downloading and checking the files...';
+    try {
+      const t0 = performance.now();
+      const js = await verified(...PIN.ort);
+      await new Promise((res, rej) => { const s = document.createElement('script'); s.src = URL.createObjectURL(new Blob([js], { type: 'text/javascript' })); s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+      ort.env.wasm.numThreads = 1;
+      ort.env.wasm.wasmPaths = { mjs: URL.createObjectURL(new Blob([await verified(...PIN.mjs)], { type: 'text/javascript' })), wasm: URL.createObjectURL(new Blob([await verified(...PIN.wasm)], { type: 'application/wasm' })) };
+      const model = await verified(...PIN.model);
+      const t1 = performance.now();
+      const E = await C.createEngine(ort, model);
+      const sr = 48000, x = new Float32Array(sr * 3); for (let i = 0; i < x.length; i++) { const t = i / sr; x[i] = 0.1 * Math.sin(2 * Math.PI * 180 * t) * (0.6 + 0.4 * Math.sin(2 * Math.PI * 3 * t)) + (Math.random() * 2 - 1) * 0.002; }
+      const times = []; for (let k = 0; k < 5; k++) { const a = performance.now(); await E.embed(x, sr, { minVoiced: 0.1 }); times.push(performance.now() - a); }
+      times.sort((p, q) => p - q);
+      const msg = 'download+check ' + Math.round(t1 - t0) + ' ms, model start ' + E.loadMs + ' ms, one 3-second phrase ' + Math.round(times[2]) + ' ms (worst ' + Math.round(times[4]) + ' ms)';
+      $('r2').innerHTML = '<span class="ok">' + msg + '</span>'; log('RESULT ' + msg);
+    } catch (e) { $('r2').innerHTML = '<span class="bad">' + (e && e.message || e) + '</span>'; log('model check failed: ' + (e && e.message)); }
+    $('b2').disabled = false;
+  };
+})();
+</script>
+</main>
+</body>
+</html>

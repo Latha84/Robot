@@ -207,6 +207,10 @@
   // One motion sample: g = acceleration with gravity, a = without gravity (m/s^2). Tests call this directly.
   S.feed = (g, a, t) => {
     if (!B.setting('liftSense', true) || !g) return;
+    // carcam lab (P-3): when the phone is SURELY not on the car (her setting or her words, or the phone did not turn
+    // when the car turned, or it moved while the car stood on the floor), its own motion says nothing about the car:
+    // no "Put me down!", no lift stop and no bump from it. The car's own floor sensors still stop the car if it is lifted.
+    if (B.carcam && B.carcam.offCarSure && B.carcam.offCarSure()) { if (lift.on) { lift.on = false; lift.since = 0; B.state.set('lifted', false); } return; }
     t = t == null ? B.now() : t;
     lift.g = lift.g ? { x: lift.g.x * 0.8 + g.x * 0.2, y: lift.g.y * 0.8 + g.y * 0.2, z: lift.g.z * 0.8 + g.z * 0.2 } : { x: g.x, y: g.y, z: g.z };
     const lin = a ? Math.hypot(a.x || 0, a.y || 0, a.z || 0) : 0;

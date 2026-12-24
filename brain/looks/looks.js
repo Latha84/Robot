@@ -481,6 +481,8 @@
     B.emit('look', f.id);
     return f;
   };
+  // v14.8: end a live preview (party.js's midnight face, the face tour): back to the face she keeps
+  LK.endPreview = () => { if (!preview) return false; preview = ''; refresh(true); return true; };
   function refresh(force) { if (!attach()) return; const id = LK.wanted(), have = putting || cur; if (force || !have || have.id !== id) wear(BY[id], !cur); else updateFestival(); }
   LK.refresh = refresh;
   setInterval(() => { try { refresh(false); } catch (e) { /* ignore */ } }, 60000);   // a new day, bedtime, a festival
@@ -558,6 +560,54 @@
   const askActive = () => (asked && B.now() - askedAt < 25000 ? asked : null);
   LK.asked = askActive;
 
+  /* ---------- v14.8 (R1): the face tour, "Bujji, show me your faces one by one" ---------- */
+  // I wear each face for about 3 seconds and say its name ("This is Unicorn Max"), then the next one. "Use this one",
+  // "this one", "keep this" or "yes" keeps the face on my screen; "next" goes on at once; "stop" (or "go back") ends the
+  // tour and puts back the face from before. Nothing is saved until she keeps one.
+  LK.TOUR_MS = 3000;
+  let tour = null;                                  // { ids, i, token, timer }
+  LK.tourOn = () => !!tour;
+  LK.tourFace = () => (tour && tour.ids[tour.i]) || '';
+  const TOUR_RE = /\b(?:one by one|one at a time|one after (?:the )?other|each one|every one|each face|every face|all of them|a tour|tour)\b/;
+  LK.isTourAsk = (text) => TOUR_RE.test(B.norm(text));
+  function tourStep() {
+    const t = tour; if (!t) return;
+    const token = ++t.token;
+    clearTimeout(t.timer);
+    t.i++;
+    if (t.i >= t.ids.length) { endTour(false); return B.say("That was all of them! Say a face's name any time, and I'll wear it.", { listenAfter: true }); }
+    const f = BY[t.ids[t.i]];
+    LK.apply(f.id, { preview: true, quiet: true }); recentAt = B.now();
+    return B.say('This is ' + f.name + '.').then(() => {
+      if (!tour || tour.token !== token) return;
+      B.listenSoon(); recentAt = B.now();
+      t.timer = setTimeout(() => { if (tour && tour.token === token) tourStep(); }, LK.TOUR_MS);
+    });
+  }
+  LK.startTour = (family) => {
+    if (!attach()) return Promise.resolve();
+    if (LK.galleryOpen()) { document.body.classList.remove('lk-gal'); galBefore = ''; asked = null; }
+    const ids = LIST.filter((f) => !family || f.family === family).map((f) => f.id);
+    tour = { ids: ids, i: -1, token: 0, timer: null };
+    const token = ++tour.token;
+    return B.say('Here are my ' + (family ? family + ' ' : '') + 'faces, one by one. Say "use this one" when you like one, or "stop".').then(() => { if (tour && tour.token === token) return tourStep(); });
+  };
+  function endTour(keepIt) {
+    const t = tour; if (!t) return '';
+    tour = null; clearTimeout(t.timer);
+    const id = t.ids[t.i];
+    if (keepIt && id && BY[id]) { preview = ''; LK.apply(id, { save: true, quiet: true }); return id; }
+    preview = ''; refresh(true);                    // the face from before (she kept nothing)
+    return '';
+  }
+  LK.keepTour = () => { const id = endTour(true); return id ? B.say('Yay! I will keep ' + BY[id].name + '.', { mood: 'happy' }) : Promise.resolve(); };
+  LK.stopTour = () => { endTour(false); };
+  // when the gallery opens: the families out loud, and how to pick (her words: "it should say them")
+  LK.galleryIntro = () => {
+    const fam = FAMILIES.map((f) => String(f.say || f.id).toLowerCase() + ' faces');
+    return 'Here are all my faces. I have ' + (fam.length > 1 ? fam.slice(0, -1).join(', ') + ' and ' + fam[fam.length - 1] : fam[0]) + '. Say a face\'s name, or tap one, to try it on. Say "use this one" to keep it, or "show me your faces one by one" for a tour.';
+  };
+
   /* ---------- what she says ---------- */
   const TADA = ['Ta-da! {n}!', 'Here I am: {n}!', 'Look at me! {n}!', 'How do I look? {n}!'];
   const capClaude = B.cap ? B.cap('lookMatch', 20) : { ok: () => true, use() {} };
@@ -573,7 +623,18 @@
   const shortList = (ids) => { const n = ids.map((id) => BY[id].name); return n.length === 2 ? n[0] + ' or ' + n[1] : n.slice(0, -1).join(', ') + ' or ' + n[n.length - 1]; };
   async function act(r) {
     recentAt = B.now();
+    if (tour) {                                     // v14.8: during the tour
+      if (r.act === 'keep') return LK.keepTour();
+      if (r.act === 'next') { tourStep(); return undefined; }
+      if (r.act === 'prev') { tour.i = Math.max(-1, tour.i - 2); tourStep(); return undefined; }
+      if (r.act === 'cancel') { endTour(false); return B.say('Okay, back to ' + BY[LK.wanted()].name + '.'); }
+      if (r.act === 'pick') { endTour(false); return pickFace(r.id); }
+      if (r.act === 'tour') { endTour(false); }
+      else if (r.act === 'gallery') { endTour(false); }
+      else return undefined;
+    }
     switch (r.act) {
+      case 'tour': return LK.startTour(r.family || '');
       case 'pick': if (askActive()) closeAsk(); return pickFace(r.id);
       case 'ask': LK.ask(r.ids); return B.say('Did you mean ' + shortList(r.ids) + '?', { listenAfter: true });
       case 'next': { const f = LK.next(); return B.say(B.pick(TADA).replace('{n}', f.name), { mood: 'happy' }); }
@@ -581,7 +642,7 @@
       case 'surprise': { const f = LK.surprise(); return B.say('Surprise! ' + f.name + '!', { mood: 'happy' }); }
       case 'gallery': {
         LK.openGallery(r.family || '');
-        if (!r.family) return B.say(M.familyNames(FAMILIES), { listenAfter: true });
+        if (!r.family) return B.say(LK.galleryIntro(), { listenAfter: true });   // v14.8 (R1 b): the families out loud
         const ids = LIST.filter((f) => f.family === r.family).map((f) => f.id);
         return B.say(ids.length <= 4 ? 'Here are my ' + r.family + ' faces: ' + shortList(ids) + '. Which one?' : 'Here are my ' + ids.length + ' ' + r.family + ' faces. Which one?', { listenAfter: true });
       }
@@ -604,7 +665,7 @@
             const res = await B.talk.once(Object.assign({ key: B.talk.key(), maxTokens: 30 }, req));
             const id = res && res.json && res.json.face;
             if (BY[id]) return pickFace(id);
-          } catch (e) { B.log('looks: Claude did not answer (' + (e && e.kind) + ')'); }
+          } catch (e) { B.log('looks: Claude did not answer (' + (e && e.kind) + ')'); if (B.talk.stopped && B.talk.stopped(e)) return undefined; }   // v14.7: a STOP: no gallery pops up later
           finally { if (E.state && E.currentState() === 'thinking') E.state(was === 'thinking' ? 'waiting' : was); }
         }
       }
@@ -613,15 +674,21 @@
       default: return undefined;
     }
   }
-  LK.understand = (text, extra) => (M ? M.understand(text, Object.assign({ list: LIST, families: FAMILIES, current: cur && cur.id, gallery: LK.galleryOpen(), family: galFamily, asked: askActive(), recent: B.now() - recentAt < 30000, noClaude: !canClaude() }, extra || {})) : null);
+  LK.understand = (text, extra) => {
+    if (!M) return null;
+    const r = M.understand(text, Object.assign({ list: LIST, families: FAMILIES, current: cur && cur.id, gallery: LK.galleryOpen() || !!tour, family: galFamily, asked: askActive(), recent: B.now() - recentAt < 30000 || !!tour, noClaude: !canClaude() }, extra || {}));
+    if (r && r.act === 'gallery' && LK.isTourAsk(text)) return { act: 'tour', family: r.family || '' };   // v14.8: "one by one"
+    if (!r && tour && /^(?:ok |okay )?(?:next|skip|next one|another)(?: one| please)?$/.test(B.norm(text))) return { act: 'next' };
+    return r;
+  };
   LK.act = act;
   if (M) B.intent({
     name: 'look', priority: 33, open: true,
-    // with open ears (no "Bujji" said) only while the gallery or my "A or B?" question is up
-    match: (n, raw, ctx) => ((ctx && ctx.open && !(LK.galleryOpen() || askActive())) ? null : LK.understand(raw || n)),
+    // with open ears (no "Bujji" said) only while the gallery, the face tour or my "A or B?" question is up
+    match: (n, raw, ctx) => ((ctx && ctx.open && !(LK.galleryOpen() || askActive() || tour)) ? null : LK.understand(raw || n)),
     run: (r) => act(r)
   });
-  if (B.wantOpenEars) B.wantOpenEars(() => LK.galleryOpen() || !!askActive());
+  if (B.wantOpenEars) B.wantOpenEars(() => LK.galleryOpen() || !!askActive() || !!tour);
 
   /* ---------- the settings card: big pictures, grouped by family ---------- */
   if (B.settingsSection) B.settingsSection("Bujji's face", (box) => {
@@ -647,6 +714,7 @@
   if (typeof B.skill === 'function') {
     B.skill({ id: 'looks: gallery', busy: () => LK.galleryOpen() || !!askActive(),
       stop: () => { if (LK.galleryOpen()) LK.closeGallery(false); asked = null; document.body.classList.remove('lk-gal'); } });
+    B.skill({ id: 'looks: face tour', busy: () => !!tour, stop: () => endTour(false) });   // v14.8: STOP = the face from before
   }
 
   /* ---------- start ---------- */

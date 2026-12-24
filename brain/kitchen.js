@@ -44,10 +44,12 @@
     const sys = 'You help a home cook in the kitchen. Give ONE reliable, home-style recipe for the dish, in EXACTLY this plain format (no other text):\nTITLE: <name>\nSERVES: <number>\nINGREDIENTS:\n- <amount and item>\nSTEPS:\n1. <one short, clear step>\nUse US cups/spoons (and grams in brackets where helpful). Keep each step one or two sentences, and include times in minutes where they matter.';
     const ask = (tools) => B.talk.once({ key: key, maxTokens: 1400, system: sys + (tools ? ' Use web search once to check a well-reviewed recipe.' : ''), content: 'Recipe for: ' + dish.slice(0, 80), tools: tools });
     let res = null;
+    const mark = B.stopMark ? B.stopMark() : 0, stopped = () => !!(B.stoppedSince && B.stoppedSince(mark));   // v14.7: a STOP ends the search
     try { res = await ask([{ type: 'web_search_20260318', name: 'web_search', max_uses: 1 }]); }
-    catch (e) { try { res = await ask(null); } catch (e2) { res = null; } }
+    catch (e) { if (stopped()) return null; try { res = await ask(null); } catch (e2) { res = null; } }
+    if (stopped()) return null;
     const parsed = res && K.parse(res.text);
-    if (!parsed && res) { try { const again = await ask(null); return K.parse(again.text); } catch (e) { return null; } }
+    if (!parsed && res) { try { const again = await ask(null); return stopped() ? null : K.parse(again.text); } catch (e) { return null; } }
     return parsed;
   };
 
@@ -95,10 +97,13 @@
     return B.say('Timer set for ' + Math.round(t / 60) + ' minutes. I will tell you when it rings!');
   };
   K.start = async (dish) => {
+    const mark = B.stopMark ? B.stopMark() : 0;
+    paused = null;
     B.say(B.vary('cookStart', ['Yum! Let me find a good recipe for ', 'Ooh, ', 'Great choice! Finding ']) + dish + '...');
     if (B.eyes) B.eyes.state('thinking');
     const found = await K.find(dish);
     if (B.eyes) B.eyes.state('waiting');
+    if (B.stoppedSince && B.stoppedSince(mark)) return null;   // v14.7: a STOP while I was looking: nothing starts by itself
     if (!found) return B.say("Sorry, I couldn't get a recipe right now.");
     r = found; step = 0;
     B.state.set('kitchen', true, { title: r.title });
@@ -107,8 +112,31 @@
     await B.say(r.title + '! ' + r.steps.length + ' steps. First, the ingredients.');
     return K.ingredients();
   };
-  K.stop = (quiet) => {
+  // v14.7: a person's STOP (a stop word, a tap, a barge-in) PAUSES cooking: my ears close and the screen goes, the
+  // recipe and the step are kept for 2 hours. "Continue cooking" (or "back to the recipe") brings it back, no new search.
+  let paused = null;
+  K.paused = () => !!(paused && B.now() < paused.until);
+  K.pause = () => {
+    if (!r) return false;
+    paused = { r: r, step: step, until: B.now() + 2 * 3600000 };
     r = null; step = 0;
+    B.state.set('kitchen', false);
+    if (B.eyes) B.eyes.badge('kitchen', null);
+    if (B.screen) B.screen.close('kitchen');
+    return true;
+  };
+  K.resume = () => {
+    if (!K.paused()) return false;
+    r = paused.r; step = paused.step; paused = null;
+    B.state.set('kitchen', true, { title: r.title });
+    if (B.eyes) B.eyes.badge('kitchen', 'Cooking: ' + r.title.slice(0, 24), '#ffd36f');
+    draw();
+    return K.readStep();
+  };
+  K.forget = () => { paused = null; };
+  B.on('stop-all', (e) => { if (r && /stop word|barge|tap/.test((e && e.reason) || '')) K.pause(); });
+  K.stop = (quiet) => {
+    r = null; step = 0; paused = null;
     B.state.set('kitchen', false);
     if (B.eyes) B.eyes.badge('kitchen', null);
     if (B.screen) B.screen.close('kitchen');
@@ -123,6 +151,7 @@
   B.intent({ name: 'kitchen: ingredients', priority: 63, match: (n) => (r && /^(?:ingredients|what are the ingredients|what do i need|ingredient list)$/.test(n) ? true : null), run: () => K.ingredients() });
   B.intent({ name: 'kitchen: timer', priority: 63, match: (n) => (r && /^(?:start the timer|start timer|set the timer|timer|set a timer for this step)$/.test(n) ? true : null), run: () => K.timer() });
   B.intent({ name: 'kitchen: step n', priority: 63, match: (n) => { const m = r && /^(?:go to |read )?step (\d+)$/.exec(n); return m ? { k: Number(m[1]) } : null; }, run: (a) => { step = B.clamp(a.k - 1, 0, r.steps.length - 1); draw(); return K.readStep(); } });
+  B.intent({ name: 'kitchen: resume', priority: 63, match: (n) => (!r && K.paused() && /^(?:continue|resume|keep|go on) (?:cooking|with the recipe|the recipe)$|^(?:back to|go back to) (?:the )?(?:recipe|cooking|kitchen)$|^where was i$/.test(n) ? true : null), run: () => K.resume() });   // v14.7
   B.intent({ name: 'kitchen: done', priority: 63, match: (n) => (r && /^(?:done|done cooking|im done|i am done|finished|stop cooking|close the recipe|exit kitchen mode)$/.test(n) ? true : null), run: () => K.stop() });
   B.promptPart(() => (r ? 'Latha is cooking ' + r.title + ' (step ' + (step + 1) + ' of ' + r.steps.length + '). Kitchen questions get short, practical answers.' : ''), 66);
 })();

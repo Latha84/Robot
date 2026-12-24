@@ -54,13 +54,19 @@
     try { shot = V.snapshot(); } catch (e) { return B.say("My camera isn't ready yet."); }
     seeCap.use();
     if (B.eyes) B.eyes.state('thinking');
+    const mark = B.stopMark ? B.stopMark() : 0, stopped = () => !!(B.stoppedSince && B.stoppedSince(mark));   // v14.7: a STOP: nothing said later
+    looking++;
     try {
       const r = await B.talk.once({ key: key, system: EYES_SYS + ' ' + (B.lang ? langHint() : ''), maxTokens: 160, content: [img(shot), { type: 'text', text: question || 'What do you see?' }] });
+      if (stopped()) return null;
       if (r.stop === 'refusal') return B.say("Hmm, let's look at something else!");
       return B.say(r.text.replace(/[*_#`]/g, '').trim() || "I'm not sure what that is!");
-    } catch (e) { return B.say(e.kind === 'credits' ? 'My thinking brain is resting right now.' : "I couldn't see clearly. Try again!"); }
-    finally { if (B.eyes) B.eyes.state('waiting'); }
+    } catch (e) { if (stopped() || (B.talk.stopped && B.talk.stopped(e))) return null; return B.say(e.kind === 'credits' ? 'My thinking brain is resting right now.' : "I couldn't see clearly. Try again!"); }
+    finally { looking = Math.max(0, looking - 1); if (B.eyes) B.eyes.state('waiting'); }
   };
+  // v14.7: while Claude looks at the picture I am busy: a tap or "stop" ends it (and its answer is never said)
+  let looking = 0;
+  B.skill({ id: 'vision: looking', busy: () => looking > 0, stop: () => { looking = 0; } });
   const langHint = () => { const r = B.lang.replyLang(); return r === 'en' ? '' : 'Answer in ' + B.lang.LANGS[r].name + (B.lang.hasVoice(r) ? ' script.' : ' written in English letters.'); };
 
   /* ---------- find something: look, turn, look again ---------- */

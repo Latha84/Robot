@@ -18,6 +18,8 @@
   // only real stop words count then (not "Robot", "pause" or "quiet"), so my talking is not cut for nothing.
   const STOP_ONLY = new RegExp('\\b(stop|stopp|halt|freeze|whoa|woah|enough|' + (B.STOP_ROMAN || 'aapu|niruthu') + ')\\b|(' + (B.STOP_NATIVE || 'ஸ்டாப்|நிறுத்து|ఆపు') + ')');
   let rec = null, spokenWords = new Set(), startedAt = 0, active = false, stopOnly = false;
+  const controls = [];
+  G.addControl = (fn) => { if (typeof fn === 'function') controls.push(fn); };
 
   const carMoving = () => { const s = B.car && B.car.status && B.car.status(); return !!(s && s.moving) || !!(B.movingSkill && B.movingSkill()); };
   G.stopOnlyWanted = () => !!B.setting('bargeInStop', false) && carMoving();
@@ -36,6 +38,9 @@
     spokenWords = new Set();
     if (spokenSoFar) G.setSpoken(spokenSoFar);
     if (!G.enabled() || active) return false;
+    // v14.8 (R14): loud mode lets go of the microphone while I talk with my wheels parked (louder speaker). While the
+    // wheels move by themselves the STOP ears stay on no matter what (holdMic() is false then).
+    if (B.loud && B.loud.holdMic && B.loud.holdMic()) { B.log('barge-in ears rest (loud mode, wheels parked)'); return false; }
     stopOnly = !B.setting('bargeIn', false);         // only the STOP-while-driving kind is on
     const R = SR();
     let r;
@@ -49,6 +54,9 @@
       if (rec !== r || B.now() - startedAt < 400) return;
       let text = '';
       for (let i = 0; i < ev.results.length; i++) text += ev.results[i][0].transcript + ' ';
+      // v14.8: a skill that reads something long ("what can you do?") may take "next" / "again" here too
+      const mine = words(text).filter((w) => !spokenWords.has(w)).join(' ');
+      if (mine && controls.some((fn) => { try { return !!fn(mine); } catch (e) { return false; } })) { B.log('barge-in: a reading control'); G.stop(); return; }
       const hit = G.check(text);
       if (hit) {
         B.log('barge-in: heard "' + hit + '" while talking');

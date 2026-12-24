@@ -4,14 +4,14 @@
     (128 numbers per photo) + the name + their language are kept, in this phone's own database.
   - Nothing is uploaded. Claude never sees a face for identification (only the name, as text, when we chat).
   - "Delete all faces" removes everything at once. Faces are also forgotten by themselves after a set number of days.
-  - Picking photos: pick many at once. The name comes from the file name (Anna.jpg, Anna-2.jpg -> Anna).
+  - Picking photos: pick many at once. The name comes from the file name (Friend.jpg, Friend-2.jpg -> Friend).
     Each photo uses only the BIGGEST, most central face. Small, blurry or turned-away faces are skipped.
     A preview grid shows the face it found in each photo, so she can check before saving.
   - Optional files in the same pick: "<Name>-greet.mp3" (a recorded greeting for that person), "unknown.mp3"
     (for people I don't know), "line-<id>.mp3" (her own voice for one of my signature lines, like line-refuse-1.mp3),
-    and a text file (languages.txt) with lines like "Anna: Tamil" or "Carol: Telugu, host". Picking only the text file
+    and a text file (languages.txt) with lines like "Friend: Tamil" or "Guest: Telugu, host". Picking only the text file
     later updates the languages of people already saved.
-  - At the door: known face -> "Vanakkam Anna! Vaanga, vaanga! Happy New Year!" (their language).
+  - At the door: known face -> "Vanakkam (name)! Vaanga, vaanga! Happy New Year!" (their language).
     Unknown face (kids too) -> "Vanakkam! Neenga yaaru? Hi! Who is this?" and I remember only the NAME for tonight.
 */
 (function () {
@@ -63,14 +63,20 @@
 
   let people = [];            // [{name, lang, role, descs: [Float32Array], addedAt, expiresAt}]
   let clips = {};             // id -> Blob
+  // v14.8: the OWNER's face (owner mode's "The owner", Latha by default) is never forgotten by the day timer: with strict
+  // owner-only mode, forgetting it would make me stop answering her. Guests keep their timer.
+  F.isOwnerFace = (name) => !!name && (B.owner && B.owner.isOwnerName ? B.owner.isOwnerName(name)
+    : String(name).toLowerCase() === String(B.setting('ownerName', 'Latha') || 'Latha').trim().toLowerCase());
   F.people = () => people.map((p) => ({ name: p.name, lang: p.lang, role: p.role, photos: p.descs.length, expiresAt: p.expiresAt }));
   F.load = async () => {
     try {
       const rows = await all('people');
       const now = Date.now();
-      const expired = rows.filter((r) => r.expiresAt && r.expiresAt < now);
+      const keep = rows.filter((r) => r.expiresAt && F.isOwnerFace(r.name));   // v14.8: her face keeps no forget date
+      if (keep.length) { await run('people', 'readwrite', (s) => keep.forEach((r) => { r.expiresAt = null; s.put(r); })); B.log('owner face: kept with no forget date'); }
+      const expired = rows.filter((r) => r.expiresAt && r.expiresAt < now && !F.isOwnerFace(r.name));
       if (expired.length) { await run('people', 'readwrite', (s) => expired.forEach((r) => s.delete(r.name))); B.log('forgot ' + expired.length + ' faces (their days were up)'); }
-      people = rows.filter((r) => !r.expiresAt || r.expiresAt >= now).map((r) => ({ name: r.name, lang: r.lang || 'en', role: r.role || 'guest', descs: (r.descs || []).map((d) => new Float32Array(d)), addedAt: r.addedAt, expiresAt: r.expiresAt }));
+      people = rows.filter((r) => !r.expiresAt || r.expiresAt >= now || F.isOwnerFace(r.name)).map((r) => ({ name: r.name, lang: r.lang || 'en', role: r.role || 'guest', descs: (r.descs || []).map((d) => new Float32Array(d)), addedAt: r.addedAt, expiresAt: F.isOwnerFace(r.name) ? null : r.expiresAt }));
       const old = await all('clips');                        // clips saved before Wave 1: move them to their own database
       if (old.length) { await crun('readwrite', (s) => old.forEach((c) => s.put(c))); await run('clips', 'readwrite', (s) => s.clear()); B.log('moved ' + old.length + ' voice clips to their own place'); }
     } catch (e) { B.log('face database not available: ' + e.message); people = []; }
@@ -79,7 +85,7 @@
     return F.people();
   };
   F.savePeople = async (list) => {
-    await run('people', 'readwrite', (s) => list.forEach((p) => s.put({ name: p.name, lang: p.lang, role: p.role || 'guest', descs: p.descs.map((d) => Array.from(d)), addedAt: p.addedAt || Date.now(), expiresAt: p.expiresAt })));
+    await run('people', 'readwrite', (s) => list.forEach((p) => s.put({ name: p.name, lang: p.lang, role: p.role || 'guest', descs: p.descs.map((d) => Array.from(d)), addedAt: p.addedAt || Date.now(), expiresAt: F.isOwnerFace(p.name) ? null : p.expiresAt })));   // v14.8: never a forget date for her
     return F.load();
   };
   F.saveClips = async (list) => { if (list.length) await crun('readwrite', (s) => list.forEach((c) => s.put(c))); return F.load(); };
@@ -172,14 +178,14 @@
   };
 
   /* ---------- names from file names ---------- */
-  // "Anna.jpg", "Anna-2.jpg", "anna_2.JPG", "Anna (2).jpg", "Anna 2.jpeg" -> "Anna";  "Ben-greet-1.mp3" -> Ben
+  // "Friend.jpg", "Friend-2.jpg", "friend_2.JPG", "Friend (2).jpg", "Friend 2.jpeg" -> "Friend";  "Guest-greet-1.mp3" -> Guest
   F.nameFromFile = (file) => {
     let n = String(file || '').replace(/\.[a-z0-9]+$/i, '');
     n = n.replace(/[-_ ]*(greet|hello|clip)[-_ ]*\d*$/i, '').replace(/\s*\(\d+\)$/, '').replace(/[-_ ]+\d+$/, '');
     n = n.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
     return n.split(' ').map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
   };
-  // "Anna: Tamil" / "Carol - Telugu, host" / "Ben = telugu" / "Mary-Ann: Tamil" (a file saved by Notepad may start with a BOM)
+  // "Friend: Tamil" / "Guest - Telugu, host" / "Pal = telugu" / "Two-Part: Tamil" (a file saved by Notepad may start with a BOM)
   F.parseSettings = (text) => {
     const out = {};
     String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/).forEach((line) => {
@@ -364,13 +370,18 @@
     const ids = Object.keys(clips).filter((id) => { const s = id.split('|'); return s[0] === kind && (kind === 'unknown' || s[1] === name); });
     return ids.length ? clips[B.pick(ids)] : null;
   };
+  let clipEnd = null;                     // v14.8: STOP stops her clip at once too (STOP always wins)
+  F.stopClip = () => { const e = clipEnd; clipEnd = null; if (player) { try { player.pause(); } catch (x) { /* ignore */ } } if (e) e(true); };
+  B.on('stop-all', (e) => { if (B.personStop((e && e.reason) || '')) F.stopClip(); });
   F.playClip = (blob) => new Promise((resolve) => {
     if (!blob) return resolve(false);
     if (!player) { player = new Audio(); player.setAttribute('playsinline', ''); }
     const url = URL.createObjectURL(blob);
     let done = false;
-    const end = (ok) => { if (done) return; done = true; URL.revokeObjectURL(url); B.emit('clip', false); resolve(ok); };
+    const end = (ok) => { if (done) return; done = true; if (clipEnd === end) clipEnd = null; URL.revokeObjectURL(url); B.emit('clip', false); resolve(ok); };
+    clipEnd = end;
     player.onended = () => end(true); player.onerror = () => end(false);
+    if (B.loud && B.loud.routeElement) B.loud.routeElement(player);   // v14.8 (R14): her clips get the loudness boost too
     player.src = url;
     B.emit('clip', true);
     const p = player.play();
@@ -457,11 +468,14 @@
   F.renderManager = (box) => {
     const ui = B.ui;
     const status = ui.hint('');
+    status.style.minHeight = '4.2em';               // v14.8b: it fills a moment after the section opens: room kept, so nothing below jumps
     const showStatus = () => {
       const list = F.people();
-      const exp = list.length ? new Date(Math.min.apply(null, list.map((p) => p.expiresAt || Infinity))) : null;
+      const guests = list.filter((p) => !F.isOwnerFace(p.name)), owner = list.find((p) => F.isOwnerFace(p.name));
+      const exp = guests.length ? new Date(Math.min.apply(null, guests.map((p) => p.expiresAt || Infinity))) : null;
       status.textContent = list.length
-        ? 'Faces saved on this phone: ' + list.length + ' people (' + list.map((p) => p.name + ' ' + p.lang).join(', ') + ').' + (exp && isFinite(exp) ? ' I forget them by myself on ' + exp.toDateString() + '.' : '')
+        ? 'Faces saved on this phone: ' + list.length + (list.length === 1 ? ' person.' : ' people.') + (exp && isFinite(exp) ? ' I forget them by myself on ' + exp.toDateString() + '.' : '') +
+          (owner ? ' ' + owner.name + ' (the owner) stays remembered.' : '')   // v14.8; v14.8b: no name list here (each person has a row below), so the line keeps one size and the rows' "Forget" buttons never move
         : 'No faces saved. Pick photos below (adults only, one face per photo).';
     };
     box.appendChild(ui.hint('Only on this phone. Photos are never saved: I keep a face fingerprint, the name and the language. Nothing is uploaded.'));
@@ -471,7 +485,7 @@
     box.appendChild(ui.check('Greet the people I know by name at the door', 'faceGreet', true));
     box.appendChild(ui.check('Ask "Who is this?" when I don\'t know someone (I keep only the name, for tonight)', 'askUnknown', true));
     box.appendChild(ui.select('How sure before I say a name', 'faceSure', '75', [['65', 'A little sure (65%): more names, more mistakes'], ['75', 'Sure (75%)'], ['85', 'Very sure (85%): fewer mistakes']]));
-    box.appendChild(ui.select('Forget all faces by myself after', 'faceDays', '14', [['3', '3 days'], ['7', '1 week'], ['14', '2 weeks'], ['30', '1 month']]));
+    box.appendChild(ui.select('Forget guests\' faces by myself after (never the owner\'s)', 'faceDays', '14', [['3', '3 days'], ['7', '1 week'], ['14', '2 weeks'], ['30', '1 month']]));
     box.appendChild(ui.select('New people speak', 'newFaceLang', 'ta', LANG_OPTS));
 
     const pick = ui.el('input', { type: 'file', multiple: 'multiple', accept: 'image/*,audio/*,.txt,.json,text/plain', style: 'display:none' });
@@ -574,7 +588,7 @@
     F.load().then(() => { showStatus(); listPeople(); });
   };
 
-  // Per-person test: "Look at the camera... I think you're Anna, 82% sure"
+  // Per-person test: "Look at the camera... I think you're (name), 82% sure"
   let testing = null;
   function openTest(box) {
     if (testing) { testing.stop(); return; }

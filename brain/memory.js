@@ -1,6 +1,6 @@
 /*
   Latha's Robot: MEMORY + ROUTINES (feature G).
-  - Memory: "Robot, remember that Priya loves mangoes" / Claude's remember tool. Kept ON THIS PHONE ONLY.
+  - Memory: "Robot, remember that my friend loves mangoes" / Claude's remember tool. Kept ON THIS PHONE ONLY.
     No private details: numbers, emails and addresses are refused. "What do you remember?" / "forget everything".
   - Weather: Open-Meteo (free, no key, no sign-up). The area is typed on this phone in settings (rounded to about 10 km).
   - Morning greeting: the first greeting of the day (5 to 11 AM) adds "Good morning! It's 41 degrees and cloudy."

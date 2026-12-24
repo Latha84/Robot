@@ -57,7 +57,10 @@
     if (s !== 'en') return best(L.voicesFor(s));
     // English letters, but we're talking Tamil/Telugu in English letters: an Indian-English voice reads it better
     const r = L.replyLang();
-    if (r !== 'en' && B.setting('indianVoiceForRoman', true)) return best(L.voicesFor('in'));
+    if (r !== 'en' && B.setting('indianVoiceForRoman', true)) {
+      const ind = L.voicesFor('in'), men = ind.filter((v) => /^(?:Rishi|Microsoft Prabhat|Microsoft Ravi)\b/.test(v.name));   // v14.7: a male voice first
+      return best(men.length ? men : ind);
+    }
     return null;
   };
   L.langTagFor = (text) => { const s = L.scriptOf(text); return s === 'en' ? null : LANGS[s].listen; };
@@ -219,7 +222,7 @@
   };
   L.niceLine = (name, code) => fill(L.line(code || 'en', L.GREET.nice[code || 'en'] || L.GREET.nice.en), name);
 
-  // "I'm Priya" / "my name is Priya" / "naan Priya" / "naa peru Priya" / just "Priya" -> "Priya"
+  // "I'm (name)" / "my name is (name)" / "naan (name)" / "naa peru (name)" / just "(name)" -> "(name)"
   L.nameFrom = (text) => {
     const n = B.norm(text);
     if (!n) return '';

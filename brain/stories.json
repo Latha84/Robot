@@ -1,0 +1,7 @@
+{
+  "_note": "Latha's own stories for her friends (R9). Max says them out loud, sentence by sentence, with no Claude call. Replace each PLACEHOLDER text with your own words (plain sentences, no names of guests or children). While a text still starts with PLACEHOLDER, Max says: That story isn't ready yet.",
+  "maxStory": "PLACEHOLDER: how Latha built Max (the full story, in her words).",
+  "maxStoryShort": "PLACEHOLDER: how Latha built Max (the short version, two or three sentences).",
+  "playfeastStory": "PLACEHOLDER: the story of Playfeast (the full story, in her words).",
+  "playfeastStoryShort": "PLACEHOLDER: the story of Playfeast (the short version, two or three sentences)."
+}

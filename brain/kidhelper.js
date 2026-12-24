@@ -221,7 +221,7 @@
   // Wave 1 (C3): in her room only an ALLOW-LIST of my own on-phone commands runs (helper answers, stop, time, jokes,
   // timers, music controls...). Everything else gets a friendly no: anything with the camera, and anything that would
   // need Claude (nothing at all goes to Claude in her room; talk.js and the robot page refuse it too).
-  K.PRIVATE_OK = /^(?:stop everything|stop: idle|stop: no game|greet: good morning|greet: good night|owner: (?:gate|who is boss)|kid: (?!private room).+|table: (?:on|off)|charged|battery question|praise|loyal to Latha|screen: close|repeat|time|date|joke|riddle|riddle answer|fun fact|compliment|coin|dice|pick a number|rock paper scissors|rps pick|calculator|convert units|spell|countdown days|help|name|timer(?:: .+)?|music: (?:pause|resume|stop|next|louder|quieter|volume n|what song|stop dancing)|video: (?:bigger|smaller|back to face)|route: (?:at home|go home|home yes)|list: (?:add|read|remove)|game: (?:stop|quiz answer)|referee: (?:done|stop|stop game|times up)|see: stop following|photo: stop|gossip: off|translator: off|tutor: stop|mode)$/;
+  K.PRIVATE_OK = /^(?:stop everything|stop: idle|stop: no game|greet: good morning|greet: good night|owner: (?:gate|who is boss)|kid: (?!private room).+|table: (?:on|off)|charged|battery question|praise|loyal to Latha|screen: close|repeat|time|date|joke|riddle|riddle answer|fun fact|compliment|coin|dice|pick a number|rock paper scissors|rps pick|calculator|convert units|spell|countdown days|help|name|timer(?:: .+)?|music: (?:pause|resume|stop|next|louder|quieter|volume n|what song|stop dancing)|video: (?:bigger|smaller|back to face)|route: (?:at home|go home|home yes)|list: (?:add|read|remove)|game: (?:stop|quiz answer)|referee: (?:done|stop|stop game|times up)|see: stop following|photo: stop|gossip: off|translator: off|tutor: stop|mode|errand: reply)$/;
   const CAMERA_ASK = /\b(photo|photos|picture|pictures|pic|selfie|camera|video of|what do you see|what can you see|who is this|whos this|who am i|who do you see|look at (?:this|me|my)|find (?:my|the)|follow me|homework|scan|freeze|hide and seek)\b/;
   let prScan = false;
   B.intent({ name: 'kid: private room', priority: 97,
@@ -282,6 +282,18 @@
     const l = EARS_OFF.pick(); await B.sayLine(l.id, l.text);
   }
   const EARS_OFF = B.lineSet('kid-earsoff', ["I'm off to say hi to her, so my party ears are off now. Ask me again when I'm back!"]);   // NEW (Wave 1)
+  // v14.8 (errands.js, R8): mom's message to her room is a helper trip with the same privacy as a visit. On: the party
+  // ears go off (with the notice), privacy is on from the moment I leave until I am back on my home spot ("fail
+  // private": a STOP or a wall on the way leaves it on, and a reload keeps it), and I never leave by myself (no leave
+  // timer: the errand drives me back, or a person carries me). Off: only when I never left my home spot.
+  K.errandPrivacy = async (on) => {
+    if (!on) { if (!visiting) inRoom(false); return false; }
+    await earsOff();
+    inRoom(true);
+    drove = false; partial = true; parked = false; stayUntil = Infinity;
+    saveRoom();
+    return true;
+  };
   async function goThere() {
     if (B.state.has('privateRoom') && (drove || parked || partial)) return true;   // already in (or near) her room: between bedtime visits, after "later", after a reload
     await earsOff();
@@ -521,6 +533,7 @@
       const locked = B.owner && B.owner.settingsLocked ? B.owner.settingsLocked() : false;
       if (locked) {
         const msg = ui.hint('Locked: only Latha can change the helper.');
+        msg.style.minHeight = '4.2em';              // v14.8b: room for its longest line, so the button below never moves
         body.appendChild(msg);
         body.appendChild(ui.button('Unlock (look at my camera)', async () => { msg.textContent = 'Looking for you...'; const ok = await B.owner.unlockSettings(); if (ok) build(); else msg.textContent = "I couldn't see you. Look straight at my camera and try again, or unlock in \"Owner mode\" above."; }, true));
         body.appendChild(ui.hint(K.on() ? 'Helper is ON. Next bedtime: ' + hhmm(K.bedtime()) + '.' : 'Helper is OFF.'));

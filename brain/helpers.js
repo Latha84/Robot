@@ -72,7 +72,7 @@
     try {
       const r = await B.talk.once({ key: key, maxTokens: 150, schema: SAY_SCHEMA, system: 'You teach everyday phrases in a friendly, family-safe way. Give the most natural everyday way to say it: native script, the same in simple English letters, and a very short tip (a few words).', content: 'How do you say "' + phrase.slice(0, 80) + '" in ' + lang + '?' });
       j = r.json;
-    } catch (e) { j = null; }
+    } catch (e) { j = null; if (B.talk.stopped && B.talk.stopped(e)) return null; }   // v14.7: a STOP: quiet
     if (!j || !j.roman) return B.say("Hmm, I'm not sure about that one.");
     if (B.screen) {
       const s = B.screen.open('say', { title: '"' + phrase + '" in ' + lang });
@@ -93,21 +93,33 @@
   // Save one photo on this phone only (never uploaded). kind: 'photo' | 'candid' | 'group'
   H.savePhoto = async (blob, kind) => { const d = await pdb(); const id = Date.now() + Math.random(); await new Promise((res, rej) => { const t = d.transaction('photos', 'readwrite'); t.objectStore('photos').put({ id: id, blob: blob, kind: kind || 'photo', at: new Date().toISOString() }); t.oncomplete = res; t.onerror = () => rej(t.error); }); B.emit('photo-saved', { id: id, kind: kind || 'photo' }); return id; };
   H.deletePhotos = () => new Promise((res) => { const r = indexedDB.deleteDatabase(PDB); r.onsuccess = r.onerror = r.onblocked = () => res(); });
+  // v14.7: the 3-2-1 countdown (and "take a photo") is a skill: a STOP (a stop word, a tap) ends it at once, and then no
+  // picture is taken. countdownOverlay(secs) -> true when it counted all the way down, false when a STOP ended it.
+  let counting = 0, photoBusy = false, cdBox = null;
+  B.skill({ id: 'photo countdown', busy: () => counting > 0 || photoBusy, stop: () => { photoBusy = false; counting = 0; if (cdBox) { cdBox.remove(); cdBox = null; } } });
   H.countdownOverlay = async (secs) => {
     B.addScreenCss && B.addScreenCss();
-    const o = document.createElement('div');
+    const mark = B.stopMark ? B.stopMark() : 0, stopped = () => !!(B.stoppedSince && B.stoppedSince(mark));
+    const o = cdBox = document.createElement('div');
     o.style.cssText = 'position:fixed;inset:0;z-index:31;display:flex;align-items:center;justify-content:center;pointer-events:none;font:800 min(40vw,40vh)/1 -apple-system,sans-serif;color:#fff;text-shadow:0 0 40px #6ff3ff';
     document.body.appendChild(o);
-    for (let i = secs; i >= 1; i--) { o.textContent = String(i); B.say(String(i)); await B.sleep(900); }
-    o.remove();
+    counting++;
+    for (let i = secs; i >= 1 && !stopped() && o.isConnected; i--) { o.textContent = String(i); B.say(String(i)); await B.sleep(900); }
+    const done = !stopped() && o.isConnected;
+    o.remove(); if (cdBox === o) cdBox = null;
+    counting = Math.max(0, counting - 1);
+    return done;
   };
   H.flash = () => { const f = document.createElement('div'); f.style.cssText = 'position:fixed;inset:0;background:#fff;opacity:.9;z-index:32;pointer-events:none;transition:opacity .5s'; document.body.appendChild(f); requestAnimationFrame(() => { f.style.opacity = '0'; }); setTimeout(() => f.remove(), 600); };
   H.takePhoto = async () => {
     if (B.state.has('privateRoom')) return B.say('No pictures in here! This room is private.');   // the daughter's room
     const v = B.host.video;
     if (!v || !v.videoWidth) return B.say("My camera isn't ready yet.");
+    const mark = B.stopMark ? B.stopMark() : 0, stopped = () => !photoBusy || !!(B.stoppedSince && B.stoppedSince(mark));   // v14.7
+    photoBusy = true;
     await B.say('Say cheese! Three seconds!');
-    await H.countdownOverlay(3);
+    if (stopped() || !(await H.countdownOverlay(3)) || stopped()) { photoBusy = false; return null; }   // a STOP: no picture
+    photoBusy = false;
     const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
     c.getContext('2d').drawImage(v, 0, 0);
     H.flash();
@@ -154,10 +166,11 @@
       info.textContent = ph.length ? 'My photos (only on this phone): ' + ph.length + '. Tap one to save it to your phone.' : 'No photos yet. Say "Bujji, take a photo".';
       ph.slice(-12).reverse().forEach((p) => {
         const url = URL.createObjectURL(p.blob);
-        const a = ui.el('a', { href: url, download: 'bujji-' + Math.round(p.id) + '.jpg' });
+        const fname = (String(B.name ? B.name() : 'robot').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'robot') + '-' + Math.round(p.id) + '.jpg';   // v14.7: my name, as she sees it in Files
+        const a = ui.el('a', { href: url, download: fname });
         a.appendChild(ui.el('img', { src: url, style: 'width:110px;height:82px;object-fit:cover;border-radius:8px' }));
         // On the iPhone, a tap on "Save to Photos" opens the share sheet ("Save Image" puts it in the camera roll). Only on a tap.
-        const file = typeof File === 'function' ? new File([p.blob], 'bujji-' + Math.round(p.id) + '.jpg', { type: 'image/jpeg' }) : null;
+        const file = typeof File === 'function' ? new File([p.blob], fname, { type: 'image/jpeg' }) : null;
         const can = file && navigator.canShare && navigator.canShare({ files: [file] });
         gal.appendChild(ui.el('div', { style: 'display:flex;flex-direction:column;gap:4px' }, [a].concat(can ? [ui.button('Save to Photos', () => { navigator.share({ files: [file] }).catch(() => {}); })] : [])));
       });

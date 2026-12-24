@@ -325,6 +325,7 @@
     if (name === 'freeze' && B.music && B.music.playing()) B.music.pause();   // musical statues: the music stops at "freeze"
     if (j.say && !(opt && opt.quiet)) await B.say(j.say);
     const res = await j.run(opt || {});
+    if (res && res.error === 'stopped') return null;   // v14.7: a STOP while I looked: nothing announced
     lastJudge = { name: name, opt: opt, res: res };
     return RF.announce(name, res);
   };
@@ -387,7 +388,7 @@
   const NUMW = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, ten: 10 };
   const COLORS = { red: '#ff5d6c', blue: '#4ea1ff', green: '#4fd67a', yellow: '#ffd84d', orange: '#ff9f43', purple: '#b07cff', pink: '#ff8fd0', white: '#f2f2f2', black: '#777', gray: '#999' };
   RF.setTeams = (list) => { teams = list.filter(Boolean); teams.forEach((t) => { if (!(t in scores)) scores[t] = 0; }); RF.showScores(); };
-  // "annas" (from "Anna's team") -> "anna" when Anna is on the board or the words had 's
+  // "reds" (from "Red's team") -> "red" when that name is on the board or the words had 's
   RF.resolveWho = (w, raw) => {
     w = String(w || '').replace(/^(?:team|the) /, '').replace(/ team$/, '').trim();
     const known = Object.keys(scores).concat(teams);
@@ -623,7 +624,7 @@
   B.settingsSection('Game host (Sanchalak)', (box) => {
     const ui = B.ui;
     box.appendChild(ui.hint('Start: "Bujji, are you ready for the Sanchalak job?" Then: "can you see everyone?", "the teams are red and blue", "point to red", "two points for blue", "minus one for red", "who\'s winning?", "freeze dance", "Simon says", "first hand up", "freeze", "start the race", "which stack is tallest?", "give them 30 seconds", "check again", "undo", "time\'s up", "any cheating?", "next round", "declare the winner", "games are over".'));
-    box.appendChild(ui.select('Camera for games', 'refCam', 'front', [['front', 'Front camera (my screen faces the players)'], ['back-wide', 'Ultra-wide back camera (sees the most; my screen faces away)'], ['back', 'Back camera']]));
+    box.appendChild(ui.select('Camera for games', 'refCam', 'front', [['front', 'Front camera (screen to players)'], ['back-wide', 'Ultra-wide back camera (sees most)'], ['back', 'Back camera']]));   // v14.8b (N5): short enough for an iPhone
     box.appendChild(ui.select('How much moving counts as "moved"', 'refMoveThreshold', '0.12', [['0.08', 'A tiny wiggle'], ['0.12', 'A small move'], ['0.2', 'A big move']]));
     box.appendChild(ui.select('Freeze dance rounds', 'refFreezeRounds', '5', [['3', '3'], ['5', '5'], ['8', '8']]));
     box.appendChild(ui.check('Name only the grown-ups I know (everyone else, kids too, hears group words like "Someone wiggled!" or "A point for Blue!", never a shirt color or a place)', 'kindCallouts', true));
