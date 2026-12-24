@@ -213,7 +213,7 @@
     "Bujji's big ears are ON! Say nice things, because Latha gets the news!",
     'Breaking news: Bujji is now listening to everyone! Keep it fun, keep it kind!',
     'Gossip mode on! Do not worry, I only keep the happy news, and I forget it in five minutes!',
-    'Kavanam! Attention! Bujji is listening now. Latha madam will hear all the fun news!',
+    'Ellaarum kavaninga! Attention! Bujji is listening now. Latha madam will hear all the fun news!',   // v14.8c (TAMIL-CHECK S8)
     'Shhh... just kidding, keep talking! Bujji is listening, and Latha gets the highlights!'];
   TR.GOSSIP_STOP = ['Ears off! Bujji heard nothing. Well... almost nothing!', 'Listening off! And I already forgot everything. Poof!', 'Okay! Bujji News is now off the air!'];
   TR.GOSSIP_EMPTY = ['Breaking news: there is no news! Everyone is being suspiciously nice!', 'Bujji News: nothing to report yet. Talk a little louder, people!', 'My notebook is empty! Either everyone is quiet, or you are all very good at whispering!'];

@@ -17,9 +17,11 @@
   const T3 = (en, ta, te) => ({ en: en, ta: ta, te: te });   // ta / te: [native letters, English letters]
 
   /* ---------- 1. remember guests: the safe topics and their callbacks ---------- */
+  // v14.8c (TAMIL-CHECK fix 6 and S1): the food callbacks ask whether they liked it, never "still hungry?" or "room for
+  // dessert?" (teasing about eating; many elders avoid sugar). The Telugu two still need a Telugu speaker's new words.
   FN.TOPICS = {
-    hungry: { re: /\b(hungry|starving|snacks?|biryani|dinner|lunch|food)\b/, line: T3('{name}, still hungry?', ['{name}, இன்னும் பசிக்குதா?', '{name}, innum pasikkudhaa?'], ['{name}, ఇంకా ఆకలిగా ఉందా?', '{name}, inka aakaliga undaa?']) },
-    dessert: { re: /\b(cake|dessert|sweets?|ice cream|laddu|payasam|chocolate|halwa)\b/, line: T3('{name}, did you save room for dessert?', ['{name}, ஸ்வீட்டுக்கு இடம் இருக்கா?', '{name}, sweet-ukku idam irukkaa?'], ['{name}, స్వీట్ కి చోటు ఉందా?', '{name}, sweet ki chotu undaa?']) },
+    hungry: { re: /\b(hungry|starving|snacks?|biryani|dinner|lunch|food)\b/, line: T3('{name}, did you enjoy the food? Which dish was your favorite?', ['{name}, சாப்பாடு பிடிச்சுதா? எது ரொம்ப நல்லா இருந்துச்சு?', '{name}, saappaadu pidichudhaa? Edhu romba nallaa irundhuchu?'], ['{name}, ఇంకా ఆకలిగా ఉందా?', '{name}, inka aakaliga undaa?']) },
+    dessert: { re: /\b(cake|dessert|sweets?|ice cream|laddu|payasam|chocolate|halwa)\b/, line: T3('{name}, did you try the sweets? Which one did you like?', ['{name}, ஸ்வீட் டேஸ்ட் பண்ணீங்களா? எது பிடிச்சுது?', '{name}, sweet taste panneengalaa? Edhu pidichudhu?'], ['{name}, స్వీట్ కి చోటు ఉందా?', '{name}, sweet ki chotu undaa?']) },
     music: { re: /\b(song|songs|music|sing|singing)\b/, intents: /^music: play$/, line: T3('{name}, want another song?', ['{name}, இன்னொரு பாட்டு வேணுமா?', '{name}, innoru paattu venumaa?'], ['{name}, ఇంకో పాట కావాలా?', '{name}, inko paata kaavaalaa?']) },
     dance: { re: /\bdanc(e|ing)\b/, intents: /dance/, line: T3('{name}, ready to dance again?', ['{name}, மறுபடியும் டான்ஸ் ஆடலாமா?', '{name}, marupadiyum dance aadalaamaa?'], ['{name}, మళ్ళీ డాన్స్ చేద్దామా?', '{name}, malli dance cheddaamaa?']) },
     jokes: { intents: /^joke$/, line: T3('{name}, I have a new joke for you! Want it?', ['{name}, உங்களுக்கு ஒரு புது ஜோக் இருக்கு! வேணுமா?', '{name}, ungalukku oru pudhu joke irukku! Venumaa?'], ['{name}, మీకోసం ఒక కొత్త జోక్ ఉంది! కావాలా?', '{name}, meekosam oka kotta joke undi! Kaavaalaa?']) },

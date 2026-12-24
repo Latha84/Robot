@@ -61,7 +61,7 @@
     start: L3("Okay! I'll go say hello to everyone. Say stop anytime.", '', '', '', ''),
     greet: L3('Hi {name}! So happy you came!', 'வணக்கம் {name}! நீங்க வந்தது ரொம்ப சந்தோஷம்!', 'Vanakkam {name}! Neenga vandhadhu romba santhosham!', 'నమస్కారం {name}! మీరు వచ్చినందుకు చాలా సంతోషం!', 'Namaskaram {name}! Meeru vachinanduku chaala santhosham!'),
     enjoy: L3('Enjoy the party!', 'பார்ட்டியை நல்லா என்ஜாய் பண்ணுங்க!', 'Party-ah nalla enjoy pannunga!', 'పార్టీని బాగా ఎంజాయ్ చేయండి!', 'Party ni baaga enjoy cheyyandi!'),
-    noAnswer: L3('No worries! It was lovely to see you.', 'பரவாயில்லை! உங்களை பார்த்ததில் சந்தோஷம்.', 'Paravaayillai! Ungalai paarthadhil santhosham.', 'పర్వాలేదు! మిమ్మల్ని చూసినందుకు సంతోషం.', 'Parvaaledu! Mimmalni chusinanduku santhosham.'),
+    noAnswer: L3('No worries! It was lovely to see you.', 'பரவாயில்லைங்க! உங்கள பாத்ததே ரொம்ப சந்தோஷம்!', 'Paravaayillanga! Ungala paathadhe romba santhosham!', 'పర్వాలేదు! మిమ్మల్ని చూసినందుకు సంతోషం.', 'Parvaaledu! Mimmalni chusinanduku santhosham.'),
     // (no Claude right now: one friendly question of my own, then "Enjoy the party!")
     localAsk: L3('What is your favorite food at this party?', 'இந்த பார்ட்டியில உங்களுக்கு பிடிச்ச சாப்பாடு எது?', 'Indha party-la ungalukku pidicha saappaadu edhu?', 'ఈ పార్టీలో మీకు ఇష్టమైన వంటకం ఏది?', 'Ee party lo meeku ishtamaina vantakam edi?'),
     // v14.8 (R18): far from the phone (it can't hear them): a warm line instead of the chat (to be checked by a native speaker)
@@ -239,9 +239,12 @@
       'Everything you write is spoken aloud: one or two short sentences (under 30 words): a warm, real reaction to what they just said, then one light, friendly question. ' +
       'Never ask any of these again (asked earlier tonight): ' + (MG.usedTopics().join('; ') || 'none') + '. ' +
       'Good topics: the party food, music they love, a favorite festival memory, a fun plan for the new year, a hobby, a happy memory, a trip they enjoyed. ' +
-      'Only if it feels natural, you may gently ask how 2026 was for them; never push, and drop it at once if they seem unsure. ' +
+      // v14.8c (TAMIL-CHECK section 4 B): the fuller never-ask list, "one happy moment of 2026", and the Tamil respect rules
+      'Do not ask "how was 2026?"; if it feels natural, ask "what was one happy moment of 2026?" and move on if they hesitate. ' +
       'If they sound sad, worried or tired, be kind and warm and move to a happy topic. ' +
-      'Never ask or follow up about money, health, illness, weight, age, work problems, marriage, children, family problems or anything private, and never say anything hurtful, teasing or embarrassing. ' +
+      'Never ask or follow up about jobs, work or layoffs, visas, green cards or immigration, salary, money, house prices, marriage, "any good news", pregnancy, children\'s school, grades or college, weight, diet or how much someone ate, health, illness or medicines, age, religion or politics, trips to India for family reasons, family problems or anything private, and never say anything hurtful, teasing or embarrassing. ' +
+      (code === 'ta' ? 'In Tamil, always use the respectful forms: neenga, unga, ungalukku, and verbs that end in -nga (sollunga, vaanga, saappidunga, irukkeenga). Never use nee, un, unakku, da, di, vaa, po, machan or other slang. With anyone who might be an elder, use the most respectful Tamil and ask about food, old songs, festivals, childhood games, proverbs and favorite places. '
+        : 'With anyone who might be an elder, be extra respectful and ask about food, old songs, festivals, childhood games, proverbs and favorite places. ') +
       'Do not mention cameras, faces or recognition. Reply only with the JSON.';
   };
   const SCHEMA = { type: 'object', properties: { say: { type: 'string' }, topic: { type: 'string' }, done: { type: 'boolean' } }, required: ['say', 'topic', 'done'], additionalProperties: false };

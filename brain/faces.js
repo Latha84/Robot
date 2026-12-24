@@ -12,7 +12,8 @@
     and a text file (languages.txt) with lines like "Friend: Tamil" or "Guest: Telugu, host". Picking only the text file
     later updates the languages of people already saved.
   - At the door: known face -> "Vanakkam (name)! Vaanga, vaanga! Happy New Year!" (their language).
-    Unknown face (kids too) -> "Vanakkam! Neenga yaaru? Hi! Who is this?" and I remember only the NAME for tonight.
+    Unknown face (kids too) -> "Vanakkam! Naan Bujji. Unga per ennanga? Hi! I'm Bujji. What's your name?" (v14.8c) and I
+    remember only the NAME for tonight.
 */
 (function () {
   'use strict';
@@ -429,7 +430,7 @@
       if (B.lang) B.lang.setPerson(null);
       if (B.eyes) B.eyes.mood('puzzled', 1400);
       const clip = F.clipFor('unknown');
-      const lines = B.lang ? B.lang.unknownLines() : ['Hi! Who is this?'];
+      const lines = B.lang ? B.lang.unknownLines() : ["Hi! I'm Bujji. What's your name?"];   // v14.8c (TAMIL-CHECK fix 5)
       expectNameUntil = B.now() + 20000;
       B.emit('greet-unknown');
       if (clip && await F.playClip(clip)) B.listenSoon();
@@ -438,7 +439,7 @@
     }
     return false;
   };
-  // Right after "Who is this?", the next short answer is their name. Only the name is kept, for tonight.
+  // Right after "What's your name?", the next short answer is their name. Only the name is kept, for tonight.
   B.intent({
     name: 'name for tonight', priority: 70,
     match: (n, raw) => (B.now() < expectNameUntil && n.split(' ').length <= 6 && B.lang ? (B.lang.nameFrom(raw) ? { name: B.lang.nameFrom(raw) } : null) : null),
@@ -483,7 +484,7 @@
     // Wave 1 (I5): adding or deleting faces changes who the owner is, so it is hers only (the same lock as owner mode)
     if (B.owner && B.owner.lockedView && B.owner.lockedView(box, 'the faces', () => { box.textContent = ''; F.renderManager(box); })) { F.load().then(showStatus); return; }
     box.appendChild(ui.check('Greet the people I know by name at the door', 'faceGreet', true));
-    box.appendChild(ui.check('Ask "Who is this?" when I don\'t know someone (I keep only the name, for tonight)', 'askUnknown', true));
+    box.appendChild(ui.check('Ask "What\'s your name?" when I don\'t know someone (I keep only the name, for tonight)', 'askUnknown', true));   // v14.8c
     box.appendChild(ui.select('How sure before I say a name', 'faceSure', '75', [['65', 'A little sure (65%): more names, more mistakes'], ['75', 'Sure (75%)'], ['85', 'Very sure (85%): fewer mistakes']]));
     box.appendChild(ui.select('Forget guests\' faces by myself after (never the owner\'s)', 'faceDays', '14', [['3', '3 days'], ['7', '1 week'], ['14', '2 weeks'], ['30', '1 month']]));
     box.appendChild(ui.select('New people speak', 'newFaceLang', 'ta', LANG_OPTS));

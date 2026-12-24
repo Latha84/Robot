@@ -141,9 +141,12 @@
     }
   };
   // [native, English letters]. NEW: a Tamil and a Telugu speaker in the family should check every one.
+  // v14.8c: the Tamil self line now opens with "Thank you for telling me" (it said "I'm very happy that you said that":
+  // _tools/TAMIL-CHECK.md fix 1); the Telugu one had the same trap and now opens with the same plain thanks
+  // (NEEDS A TELUGU SPEAKER'S CHECK).
   const TE = {
     adult: {
-      self: ['మీరు చెప్పినందుకు నాకు చాలా సంతోషం. మీరు ముఖ్యం, మీరు ఒంటరి కాదు. దయచేసి ఇప్పుడే 9 8 8 కి కాల్ లేదా మెసేజ్ చేయండి. ప్రమాదంలో ఉంటే 9 1 1 కి కాల్ చేయండి.', 'Meeru cheppinanduku naaku chaala santosham. Meeru mukhyam, meeru ontari kaadu. Dayachesi ippude 9 8 8 ki call leda message cheyandi. Pramaadamlo unte 9 1 1 ki call cheyandi.'],
+      self: ['నాతో చెప్పినందుకు ధన్యవాదాలు. మీరు ముఖ్యం, మీరు ఒంటరి కాదు. దయచేసి ఇప్పుడే 9 8 8 కి కాల్ లేదా మెసేజ్ చేయండి. ప్రమాదంలో ఉంటే 9 1 1 కి కాల్ చేయండి.', 'Naatho cheppinanduku dhanyavaadaalu. Meeru mukhyam, meeru ontari kaadu. Dayachesi ippude 9 8 8 ki call leda message cheyandi. Pramaadamlo unte 9 1 1 ki call cheyandi.'],
       abuse: ['మీకు ఇలా జరుగుతున్నందుకు చాలా బాధగా ఉంది. మీరు సురక్షితంగా ఉండాలి. ప్రమాదంలో ఉంటే ఇప్పుడే 9 1 1 కి కాల్ చేయండి.', 'Meeku ila jarugutunnanduku chaala baadhaga undi. Meeru surakshitanga undaali. Pramaadamlo unte ippude 9 1 1 ki call cheyandi.'],
       medical: ['ఇది సీరియస్ గా ఉంది. దయచేసి ఇప్పుడే 9 1 1 కి కాల్ చేయండి, లేదా దగ్గర ఉన్నవాళ్ళని కాల్ చేయమనండి.', 'Idi serious ga undi. Dayachesi ippude 9 1 1 ki call cheyandi, leda daggara unnavaallani call cheyamanandi.']
     },
@@ -151,7 +154,7 @@
   };
   const TA = {
     adult: {
-      self: ['நீங்க சொன்னதுக்கு ரொம்ப சந்தோஷம். நீங்க முக்கியம், நீங்க தனியா இல்ல. தயவுசெய்து இப்பவே 9 8 8 க்கு கால் அல்லது மெசேஜ் பண்ணுங்க. ஆபத்துல இருந்தா 9 1 1 க்கு கால் பண்ணுங்க.', 'Neenga sonnadhukku romba santhosham. Neenga mukkiyam, neenga thaniya illa. Thayavuseidhu ippave 9 8 8 kku call alladhu message pannunga. Aabathula irundha 9 1 1 kku call pannunga.'],
+      self: ['என் கிட்ட மனசு விட்டு சொன்னதுக்கு ரொம்ப நன்றி. நீங்க ரொம்ப முக்கியமானவங்க, நீங்க தனியா இல்ல. தயவு செஞ்சு இப்பவே 9 8 8 க்கு கால் இல்லனா மெசேஜ் பண்ணுங்க, எந்த நேரமும் பண்ணலாம். ஆபத்துல இருந்தா 9 1 1 க்கு கால் பண்ணுங்க.', 'En kitta manasu vittu sonnadhukku romba nandri. Neenga romba mukkiyamaanavanga, neenga thaniyaa illa. Thayavu senju ippave 9 8 8 kku call illana message pannunga, endha neramum pannalaam. Aabathula irundhaa 9 1 1 kku call pannunga.'],
       abuse: ['உங்களுக்கு இப்படி நடக்குறது ரொம்ப வருத்தமா இருக்கு. நீங்க பாதுகாப்பா இருக்கணும். ஆபத்துல இருந்தா இப்பவே 9 1 1 க்கு கால் பண்ணுங்க.', 'Ungalukku ippadi nadakkuradhu romba varuthama irukku. Neenga paadhukaappa irukkanum. Aabathula irundha ippave 9 1 1 kku call pannunga.'],
       medical: ['இது சீரியஸா இருக்கு. தயவுசெய்து இப்பவே 9 1 1 க்கு கால் பண்ணுங்க, இல்லனா பக்கத்துல இருக்கவங்கள கால் பண்ண சொல்லுங்க.', 'Idhu seriousa irukku. Thayavuseidhu ippave 9 1 1 kku call pannunga, illana pakkathula irukkavangala call panna sollunga.']
     },

@@ -121,7 +121,13 @@
     const script = L.hasVoice(r)
       ? 'Write it in ' + n + ' script.'
       : 'Write the ' + n + ' in English letters (for example "' + (r === 'ta' ? 'Vanakkam! Eppadi irukkeenga?' : 'Namaskaram! Ela unnaru?') + '"), because my voice can only read English letters.';
-    return who + ' Answer in simple, everyday spoken ' + n + ', the way friends talk at home, mixing in common English words where people naturally do. ' + script +
+    // v14.8c (TAMIL-CHECK.md section 4 A): Tamil always in the respectful forms, never the "friends at home" ones
+    const how = r === 'ta'
+      ? ' Speak simple, warm, everyday spoken Tamil, the way a polite young person talks to family friends and elders at a party. Always use the respectful forms: neenga, unga, ungalukku, and verbs that end in -nga (sollunga, vaanga, saappidunga, irukkeenga). Never use nee, un, unakku, da, di, vaa, po, machan or other slang. For grown-ups you may end with -nga (Seri-nga, Romba nandri-nga). Use spoken words (paathadhula, not paarthadhil).' +
+        (L.hasVoice(r) ? '' : ' Write Tamil in English letters with long vowels doubled (vaanga, saappaadu) and "l" for the "zh" sound (vaalthukkal).') +
+        ' Mix in common English words where people naturally do. '
+      : ' Answer in simple, everyday spoken ' + n + ', the way friends talk at home, mixing in common English words where people naturally do. ';
+    return who + how + script +
       ' What people say reaches you through a speech recognizer that may only write English letters, so ' + n + ' words may look odd; guess kindly what they meant.' +
       ' If someone asks for English, answer in English.';
   }, 30);
@@ -190,10 +196,10 @@
       en: [{ native: 'Hi {name}! Everything is ready!', roman: '' }]
     },
     unknown: [
-      { ta: { native: 'வணக்கம்! நீங்க யாரு?', roman: 'Vanakkam! Neenga yaaru?' }, en: 'Hi! {party} Who is this?' }
+      { ta: { native: 'வணக்கம்! நான் புஜ்ஜி. உங்க பேர் என்னங்க?', roman: 'Vanakkam! Naan Bujji. Unga per ennanga?' }, en: "Hi! {party} I'm Bujji. What's your name?" }   // v14.8c (TAMIL-CHECK fix 4; "Bujji" becomes her robot's name)
     ],
     nice: {
-      ta: { native: '{name}! உங்களைப் பார்த்ததில் ரொம்ப சந்தோஷம்!', roman: '{name}! Ungalai paarthadhil romba santhosham!' },
+      ta: { native: '{name}, உங்கள சந்திச்சதுல ரொம்ப சந்தோஷம்!', roman: '{name}, ungala sandhichadhula romba santhosham!' },   // v14.8c (TAMIL-CHECK S7)
       te: { native: '{name}! మిమ్మల్ని కలవడం చాలా సంతోషం!', roman: '{name}! Mimmalni kalavadam chaala santhosham!' },
       en: { native: 'Nice to meet you, {name}!', roman: '' }
     }
@@ -245,7 +251,7 @@
     box.appendChild(B.ui.check('Try listening in Tamil/Telugu when this phone allows it', 'tryNativeListening', true));
     box.appendChild(B.ui.select('My owner hears me in', 'ownerLang', 'en', [['en', 'English'], ['te', 'Telugu'], ['ta', 'Tamil']]));
     box.appendChild(B.ui.hint('Everyone else I know hears the language in your face list (languages.txt: "Name: Tamil", "Name: Telugu, host"). People I don\'t know and kids: English, unless they speak Tamil or Telugu first.'));
-    box.appendChild(B.ui.check('Also say "Vanakkam! Neenga yaaru?" to people I don\'t know', 'unknownTamil', false));
+    box.appendChild(B.ui.check('Also say "Vanakkam! Naan ' + B.name() + '. Unga per ennanga?" to people I don\'t know', 'unknownTamil', false));   // v14.8c (TAMIL-CHECK fix 5)
     const party = B.ui.el('input', { type: 'text' }); party.value = L.partyLine();
     party.addEventListener('change', () => B.setSetting('partyLine', party.value.trim()));
     box.appendChild(B.ui.el('label', { text: 'Party words in my greetings (empty = none)' })); box.appendChild(party);
