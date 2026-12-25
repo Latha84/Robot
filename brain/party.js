@@ -273,10 +273,16 @@
     const from = Math.max(1, Math.min(10, Math.ceil((midnight - B.clock().getTime()) / 1000)));
     for (let i = from; i >= 1; i--) {
       if (!(await waitUntil(midnight - i * 1000, me))) return 'stopped';
+      if (B.clock().getTime() > midnight - i * 1000 + 5000) continue;   // v14.9 (QA-149 SHOULD FIX 6): my page slept: no burst of old numbers
       if (B.eyes && B.eyes.beat) B.eyes.beat(1.3);
       B.say(String(i), { loud: true });
     }
     if (!(await waitUntil(midnight, me))) return 'stopped';
+    if (B.clock().getTime() - midnight > 60000) {      // v14.9 (QA-149 SHOULD FIX 6): woke more than a minute late: no late loud cheer
+      show = null; B.state.set('newYearShow', false); P.restoreFace();
+      B.log('midnight show: my page woke up after midnight, so no late cheer');
+      return 'late';
+    }
     P.sound('fanfare');
     const year = y + 1;
     await sayL(year === 2027 ? 'party-midnight-2' : '', 'Happy New Year! Welcome, ' + year + '!', { loud: true });
@@ -315,9 +321,10 @@
     const ui = B.ui, box = ui.el('div'); outer.appendChild(box);
     const draw2 = () => {
       box.textContent = '';
-      box.appendChild(ui.hint('On December 31 only: at 11:55 PM I remind you to keep me awake; at 11:59:50 PM the New Year face, a loud countdown, "Happy New Year!" in English, Tamil and Telugu, and a fanfare. It works only while my page is awake on the screen (keep me unlocked and plugged in; Guided Access helps). Anyone can say STOP.'));
+      box.appendChild(ui.hint(B.midnight && B.midnight.HINT ? B.midnight.HINT : 'On December 31 only: at 11:55 PM I remind you to keep me awake; at 11:59:50 PM the New Year face, a loud countdown, "Happy New Year!" in English, Tamil and Telugu, and a fanfare. It works only while my page is awake on the screen (keep me unlocked and plugged in; Guided Access helps). Anyone can say STOP.'));   // v14.9: brain/midnight.js has its own words
       if (B.owner && B.owner.lockedView && B.owner.lockedView(box, 'the New Year countdown', draw2)) return;
       box.appendChild(ui.check('New Year countdown (midnight show)', 'newYearShow', true));
+      if (B.midnight && B.midnight.settingsInto) B.midnight.settingsInto(box);   // v14.9: count from 10 or 60, my own clock (party mode), the car dance
     };
     draw2();
   }, 46);

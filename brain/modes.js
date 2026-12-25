@@ -48,7 +48,7 @@
   B.settingsSection('Personality', (box) => {
     box.appendChild(B.ui.select('My mode', 'modeSel', mode, Object.keys(MODES).map((k) => [k, MODES[k].name]), (v) => MO.set(v)));
     box.appendChild(B.ui.hint('Say "Robot, party mode", "funny mode", "calm mode", "story mode" or "normal mode".'));
-    box.appendChild(B.ui.check('Count down to midnight by myself on New Year\'s Eve (10 seconds before 12)', 'autoCountdown', false));
+    if (!B.midnight) box.appendChild(B.ui.check('Count down to midnight by myself on New Year\'s Eve (10 seconds before 12)', 'autoCountdown', false));   // v14.9: this switch lives in "New Year countdown" now (brain/midnight.js)
   }, 15);
   B.on('host', () => { if (mode !== 'normal') MO.set(mode); });
 
@@ -244,7 +244,7 @@
     return B.say('Happy New Year!');
   };
   setInterval(() => {                                // optional, off by default
-    if (!B.setting('autoCountdown', false)) return;
+    if (!B.setting('autoCountdown', false) || B.midnight) return;   // v14.9: brain/midnight.js counts (never two countdowns)
     const d = B.clock();
     if (d.getHours() === 23 && d.getMinutes() === 59 && d.getSeconds() === 50 && !game) MO.countdown(10);
   }, 1000);

@@ -2,7 +2,7 @@
   Bujji: FUN PACK.
   1. REMEMBER GUESTS: when an adult she added talks with me, I note ONE light topic from a short safe list (hungry,
      dessert, a song, dancing, a joke, a riddle, a game, chai, cricket, a long trip). Later in the night, when I see
-     them again, a friendly callback in their own language: "(name), still hungry?". Never about bodies, age or looks
+     them again, a friendly callback in their own language: "(name), did you enjoy the food?" (14.9 QA follow-up). Never about bodies, age or looks
      (only the topics on the list can be noted; nothing they said is kept word for word). On this phone only, cleared
      with one tap, and cleared by itself 24 hours after the party starts.
   2. MOODS (eyes and a few idle lines; they never block STOP or a command): I sulk a little if nobody talks to me for a
@@ -139,7 +139,7 @@
   B.intent({ name: 'fun: forget guests', priority: 45, match: (n) => (/^(?:robot |robo )?(?:please )?(?:forget (?:the party|what (?:the )?guests said|the guests|everyone)|clear (?:the )?party memory|party memory off)$/.test(n) ? true : null), run: () => { FN.forget(); return B.say('Done! I forgot all the party chat. Fresh and clean!'); } });
   B.settingsSection('Fun pack', (box) => {
     const ui = B.ui;
-    box.appendChild(ui.check('Remember one light topic per guest tonight, for a friendly callback later ("still hungry?")', 'guestMemo', true));
+    box.appendChild(ui.check('Remember one light topic per guest tonight, for a friendly callback later ("did you enjoy the food?")', 'guestMemo', true));   // (14.9 QA follow-up): the label example follows the new, kinder callback (QA-148c-REPORT 2)
     box.appendChild(ui.hint('Only adults you added, only a safe list of topics (food, dessert, songs, dancing, jokes, riddles, games, chai, cricket, the trip). Never about bodies, age or looks. On this phone only; it forgets everything 24 hours after the party starts.'));
     const info = ui.hint('');
     const show = () => { const m = fresh(); const n = Object.keys(m.people).length; info.textContent = n ? 'Remembering topics for ' + n + (n === 1 ? ' guest' : ' guests') + ' tonight.' : 'Nothing remembered right now.'; };

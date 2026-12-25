@@ -240,9 +240,10 @@
       'Never ask any of these again (asked earlier tonight): ' + (MG.usedTopics().join('; ') || 'none') + '. ' +
       'Good topics: the party food, music they love, a favorite festival memory, a fun plan for the new year, a hobby, a happy memory, a trip they enjoyed. ' +
       // v14.8c (TAMIL-CHECK section 4 B): the fuller never-ask list, "one happy moment of 2026", and the Tamil respect rules
+      // (14.9 QA follow-up): the never-ask list also has "children or plans for children" (QA-148c-REPORT)
       'Do not ask "how was 2026?"; if it feels natural, ask "what was one happy moment of 2026?" and move on if they hesitate. ' +
       'If they sound sad, worried or tired, be kind and warm and move to a happy topic. ' +
-      'Never ask or follow up about jobs, work or layoffs, visas, green cards or immigration, salary, money, house prices, marriage, "any good news", pregnancy, children\'s school, grades or college, weight, diet or how much someone ate, health, illness or medicines, age, religion or politics, trips to India for family reasons, family problems or anything private, and never say anything hurtful, teasing or embarrassing. ' +
+      'Never ask or follow up about jobs, work or layoffs, visas, green cards or immigration, salary, money, house prices, marriage, "any good news", pregnancy, children or plans for children, children\'s school, grades or college, weight, diet or how much someone ate, health, illness or medicines, age, religion or politics, trips to India for family reasons, family problems or anything private, and never say anything hurtful, teasing or embarrassing. ' +
       (code === 'ta' ? 'In Tamil, always use the respectful forms: neenga, unga, ungalukku, and verbs that end in -nga (sollunga, vaanga, saappidunga, irukkeenga). Never use nee, un, unakku, da, di, vaa, po, machan or other slang. With anyone who might be an elder, use the most respectful Tamil and ask about food, old songs, festivals, childhood games, proverbs and favorite places. '
         : 'With anyone who might be an elder, be extra respectful and ask about food, old songs, festivals, childhood games, proverbs and favorite places. ') +
       'Do not mention cameras, faces or recognition. Reply only with the JSON.';

@@ -185,6 +185,7 @@
   // the page asks this before every sentence: her voice now, or the phone's voice?
   HV.active = (text) => {
     if (!HV.enabled()) return false;
+    if (B.state && B.state.has && B.state.has('beatVoice')) return false;   // v14.9 (QA-149 SHOULD FIX 7): the midnight numbers and the reveal beats use the phone voice (exact timing)
     if (HV.privacy()) return false;
     if (!HV.linkUp()) { downNotice(); return false; }
     return HV.langOk(String(text || ''));

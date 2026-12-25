@@ -26,7 +26,7 @@
   if (B.coreReady) return;
   B.coreReady = true;
   B.version = '14';
-  B.build = '14.8';                                  // v14.8: the exact version of these brain files
+  B.build = '14.9';                                  // v14.9: the exact version of these brain files (v14.8 + the Playfeast host and the midnight countdown)
 
   /* ---------- small helpers ---------- */
   B.now = () => (window.performance && performance.now ? performance.now() : Date.now());
