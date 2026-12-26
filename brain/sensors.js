@@ -91,10 +91,15 @@
   function liftSeen() { if (!liftTest) { liftTest = { at: Date.now() }; B.store.set('edgeLiftTest', liftTest); B.log('edge guard: the floor sensors answered the lift test'); } }
   S.liftTested = () => !!liftTest;
   S.table = () => !!B.setting('tableMode', false);
+  // v14.10 (her party plan): "Max, you're on the counter" LOCKS my wheels for the whole night: no car command at all (her
+  // drive pad too) until she says "Max, you're on the floor" (hers only: the owner gate's ADMIN class). It is a saved
+  // setting, so it survives a reload. A stop always goes through (the car's guards never check a stop).
+  S.locked = () => !!B.setting('tableLock', false) && S.table();
   S.TABLE = { speed: 30, fwdMs: 700, backMs: 400, stepFwdMs: 500, stepBackMs: 300, seqMs: 1500, turnStepMs: 600 };
-  const showTable = () => { if (B.eyes) B.eyes.badge('table', S.table() ? 'Table mode' : null, '#ffb36f'); };
-  S.setTable = (on) => {
-    B.setSetting('tableMode', !!on); showTable(); B.emit('table', !!on);
+  const showTable = () => { if (B.eyes) B.eyes.badge('table', S.locked() ? 'On the counter: wheels locked' : S.table() ? 'Table mode' : null, '#ffb36f'); };
+  S.setTable = (on, lock) => {
+    B.setSetting('tableMode', !!on); B.setSetting('tableLock', !!(on && lock)); showTable(); B.emit('table', !!on);
+    if (on && lock) { try { B.car.stop('table mode'); } catch (e) { /* no car */ } }   // v14.10 (QA-1410 SHOULD 8): a move already running stops too
     if (on) B.emit('stop-all', { reason: 'table mode' });          // self-driving skills end at once (Wave 1, C1)
   };
   // Wave 1 (C1): on a table, my own self-driving skills (dance, follow, come here, find, hide and seek, "say hi to
@@ -103,6 +108,7 @@
   S.sayTableNo = () => { const l = TABLE_NO.pick(); return B.sayLine(l.id, l.text); };
   // Table mode makes every move slow and short (and no self-driving modes): the car stops in time at an edge.
   B.car.addGuard((cmd) => (S.table() && cmd.c === 'mode' ? 'table' : ''));
+  B.car.addGuard(() => (S.locked() ? 'wheels locked (on the counter)' : ''));   // v14.10: every move, every source
   // a broken floor sensor (the car says so): no forward moves or spins from the brain either (backing up is fine)
   B.car.addGuard((cmd) => (B.state.has('floorSensorProblem') && S.edgeGuard() && !(cmd.c === 'move' && cmd.dir === 'b') ? 'floor sensor' : ''));
   B.car.addShaper((cmd) => {
@@ -126,26 +132,27 @@
     }
     return c;
   });
-  const TABLE_WORDS = '(?:table|counter|countertop|kitchen counter|counter top|desk|bench|dining table|kitchen table)';
+  const TABLE_WORDS = '(?:table|counter|countertop|kitchen counter|kitchen countertop|counter top|desk|bench|dining table|kitchen table|kitchen island|island)';   // v14.10: the kitchen island too
   B.intent({
     name: 'table: on', priority: 62,
     match: (n) => (new RegExp('^(?:robot |robo )?(?:you are|youre|you re|now you are|we are|were|i put you) (?:on|at|up on) (?:the |a |my |our )?' + TABLE_WORDS + '(?: now)?$|^(?:turn on |start )?(?:table|countertop|counter) mode(?: on)?$').test(n) ? true : null),
-    run: () => {
-      S.setTable(true);
+    run: (a, ctx) => {
+      S.setTable(true, true);                                      // v14.10: the wheels lock until she says "you're on the floor"
       if (B.eyes) B.eyes.mood('puzzled', 1200);
       const warn = B.car.available() && !S.edgeGuard() ? " My car program doesn't have the edge guard yet, so please stay close!" : '';
       // Wave 1 (I9): "I watch for the edge" only after the floor sensors passed the lift test once
-      if (B.car.available() && S.edgeGuard() && !S.liftTested()) { const l = LIFT_ASK.pick(); return B.sayLine(l.id, l.text); }
-      return B.say(B.vary('tableOn', ['Okay! Table mode: tiny, slow steps, and I watch for the edge.', 'Got it, I am on the table! Slow and careful from now on.']) + warn);
+      if (B.car.available() && S.edgeGuard() && !S.liftTested() && !S.locked()) { const l = LIFT_ASK.pick(); return B.sayLine(l.id, l.text); }   // (v14.10: locked wheels need no lift test)
+      const n = String((ctx && ctx.norm) || ''), spot = /island/.test(n) ? 'island' : /counter/.test(n) ? 'counter' : 'table';   // v14.10: her own word
+      return B.say(B.vary('tableOn', ['Okay! I\'m on the table, so my wheels are locked. I won\'t move until Latha says I\'m on the floor.', 'Got it, I am on the table! My wheels are locked, so I can\'t fall off.']).replace('the table', 'the ' + spot) + warn);
     }
   });
   const LIFT_ASK = B.lineSet('table-lift', ['Table mode: tiny, slow steps. Please lift me up once and put me back, so I can check my floor sensors!']);   // NEW (Wave 1)
   B.intent({
     name: 'table: off', priority: 62,
     match: (n) => (/^(?:robot |robo )?(?:you are|youre|you re|now you are|we are|were|i put you) (?:back )?(?:on|down on) (?:the )?(?:floor|ground|carpet|rug)(?: now)?$|^(?:turn off |stop )?(?:table|countertop|counter) mode(?: off)?$|^floor mode$/.test(n) && !/^(?:turn on |start )?(?:table|countertop|counter) mode(?: on)?$/.test(n) ? true : null),
-    run: () => { S.setTable(false); if (B.eyes) B.eyes.mood('happy'); return B.say(B.vary('tableOff', ['Floor mode! Back to normal driving.', 'Yay, the floor! Normal speed again.'])); }
+    run: () => { S.setTable(false); if (B.eyes) B.eyes.mood('happy'); return B.say(B.vary('tableOff', ['Floor mode! My wheels are unlocked. Back to normal driving.', 'Yay, the floor! My wheels are free again.'])); }
   });
-  B.promptPart(() => (S.table() ? 'You are standing on a table or counter right now (table mode): only tiny, slow moves; never suggest racing or dancing around.' : ''), 70);
+  B.promptPart(() => (S.locked() ? 'You are up on a table or counter right now and your wheels are locked: you cannot drive at all; if asked to move, say your wheels are locked because you are up high.' : S.table() ? 'You are standing on a table or counter right now (table mode): only tiny, slow moves; never suggest racing or dancing around.' : ''), 70);
   B.on('host', showTable);
   setTimeout(showTable, 0);
 
@@ -258,7 +265,15 @@
 
   B.settingsSection('Sensing', (box) => {
     box.appendChild(B.ui.check('Say "Put me down!" when someone picks me up (uses the motion sensor)', 'liftSense', true));
-    box.appendChild(B.ui.check('Table mode: slow, short moves only (say "Bujji, you\'re on the table" / "you\'re on the floor")', 'tableMode', false, showTable));
+    // v14.10 (QA-1410 SHOULD 2): the two table switches are hers (behind the Settings lock), and they redraw together
+    const tb = B.ui.el('div'); box.appendChild(tb);
+    const drawTable = () => {
+      tb.textContent = '';
+      if (B.owner && B.owner.lockedView && B.owner.lockedView(tb, 'table mode and the wheels lock', drawTable)) return;
+      tb.appendChild(B.ui.check('Table mode: slow, short moves only (saying "Max, you\'re on the table" also locks my wheels, below; "you\'re on the floor" ends both)', 'tableMode', false, (on) => { if (!on) B.setSetting('tableLock', false); showTable(); drawTable(); }));
+      tb.appendChild(B.ui.check('On the counter: my wheels are locked (no moves at all) until you say "you\'re on the floor"', 'tableLock', false, (on) => { if (on) { B.setSetting('tableMode', true); try { B.car.stop('table mode'); } catch (e) { /* no car */ } } showTable(); drawTable(); }));
+    };
+    drawTable();
     box.appendChild(B.ui.hint('Edge guard: ' + (S.caps || S.statusEdge != null ? (S.edgeGuard() ? 'on (the car stops and backs up when there is no floor under its front).' : 'NOT in this car program yet (needs car program 1.1.0, or it is turned off on the car).') : 'unknown until the car connects.') + ' The floor sensors sit only a few centimeters ahead of the front wheels, and there is nothing at the back.' +
       ' Lift test: ' + (S.liftTested() ? 'passed (the floor sensors answered when I was lifted).' : 'not yet: lift me up once while the car is on.') +
       (B.state.has('floorSensorProblem') ? ' My floor sensors look unplugged right now!' : '') + (B.state.has('distSensorProblem') ? ' My distance sensor is not answering right now!' : '') +

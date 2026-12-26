@@ -40,6 +40,7 @@
   const personName = () => (B.lang && B.lang.person() ? B.lang.person().name : '');
   B.promptPart(() => {
     if (!facts.length) return '';
+    if (B.partynight && B.partynight.night && B.partynight.night()) return '';   // v14.10 (QA-1410 SHOULD 4): no memories in a party chat (anyone may ask then)
     const p = personName().toLowerCase();
     const mine = facts.filter((f) => p && f.who.toLowerCase() === p).slice(-8);
     const home = facts.filter((f) => f.who === 'home').slice(-6);

@@ -99,6 +99,9 @@
     return st;
   };
   O.mode = () => fresh().mode;
+  // v14.10: the party night (brain/partynight.js, behind party mode): anyone may ask, like friends mode (driving, her
+  // settings, money and the countdown's switches stay hers; STOP for anyone)
+  O.partyOpen = () => !!(B.partynight && B.partynight.open && B.partynight.open());
   O.letDrive = () => { fresh(); return st.mode === 'friends' && !!st.letDrive; };
   const setMode = (mode, letDrive) => {
     st = { mode: mode, letDrive: mode === 'friends' && !!letDrive, at: mode === 'friends' && st && st.mode === 'friends' ? st.at : Date.now() };
@@ -115,6 +118,7 @@
     if (wasPaused) { B.eyes.badge('owner', 'Owner mode paused', '#9fb3c8'); return; }
     if (!O.gateOn()) { B.eyes.badge('owner', null); return; }
     if (st.mode !== 'friends' && O.friendWindow && O.friendWindow()) { B.eyes.badge('owner', 'A friend may talk', '#7dff9a'); return; }   // v14.8 (R12)
+    if (st.mode !== 'friends' && O.partyOpen()) { B.eyes.badge('owner', null); return; }   // v14.10: the party night shows its own line
     if (O.strict() && st.mode !== 'friends' && O.checkGap() && !(O.voiceUsable && O.voiceUsable())) { B.eyes.badge('owner', "Owner only (can't check)", '#9fb3c8'); return; }   // v14.8 (R17: her voice can check her too)
     B.eyes.badge('owner', st.mode === 'friends' ? (st.letDrive ? 'Friends mode: all can drive' : 'Friends mode') : 'Owner mode', st.mode === 'friends' ? '#7dff9a' : '#ffd36f');
   };
@@ -329,7 +333,7 @@
   O.isPictureAsk = (target, n) => PICTURE.has(target) || (target === 'referee: judge' && COMPARE.test(n || ''));
   O.guestPictures = () => !!B.setting('guestPictures', false);
   // a guest's Claude turn in friends mode may not send a picture (Claude's look tool checks this)
-  O.guestPictureBlocked = () => O.gateOn() && O.mode() === 'friends' && O.claudeGuest() && !O.guestPictures();
+  O.guestPictureBlocked = () => O.gateOn() && (O.mode() === 'friends' || O.partyOpen()) && O.claudeGuest() && !O.guestPictures();   // v14.10: the party night too
   O.classes = { ALWAYS: ALWAYS, DRIVE: DRIVE, ADMIN: ADMIN, PICTURE: PICTURE };
   const STOPISH = /^(?:please |hey |oh |ok |okay )?(?:stop|halt|freeze|whoa|woah|wait|enough|stay|quiet|be quiet|shush|shut up|hold on|stop it|stop moving|stop the car|stop driving|stop talking|nirutthu|niruthu|aapu|aagu)(?: (?:it|now|please|everything|all|right now|bujji|buji|robot|robo))*$/;
   const STOPLIKE = /^(?:please |hey |oh |ok |okay )?(?:stop|halt|freeze)(?: [\p{L}\p{N}]+){0,4}$|^(?:i am |im |we are |were )?(?:done|finished|all done)$/u;   // "stop the music", "stop following me", "done": for everyone
@@ -343,9 +347,10 @@
   };
   let scanning = false;
   O.classify = (target, n) => {
-    if (STOPISH.test(n) || STOPLIKE.test(n) || ALWAYS.has(target) || (B.isOnlyStop && B.isOnlyStop(n))) return 'always';
-    if (ADMIN.has(target)) return 'admin';
+    if (STOPISH.test(n) || ALWAYS.has(target) || (B.isOnlyStop && B.isOnlyStop(n))) return 'always';   // a real STOP: first, for everyone
+    if (ADMIN.has(target)) return 'admin';        // v14.10 (QA-1410 MUST FIX 1): "stop table mode", "stop party mode", "stop the helper": hers
     if (DRIVE.has(target)) return 'drive';
+    if (STOPLIKE.test(n)) return 'always';         // "stop the music", "stop following me", "done": for everyone
     if (!target && O.isDriveWords(n)) return 'drive';
     if (O.isPictureAsk(target, n)) return 'picture';
     return 'normal';
@@ -369,7 +374,10 @@
     guestSync = true; Promise.resolve().then(() => { guestSync = false; });   // moves started right now come from a guest
     if (toClaude) claudeGuestUntil = B.now() + 45000;
   };
-  O.claudeMayDrive = () => !O.gateOn() || O.mode() === 'owner' || O.letDrive() || !O.claudeGuest();
+  // v14.10 (QA-1410 MUST FIX 2): anyone may chat right now (friends mode, a friend's few minutes, the party night), so
+  // "owner mode" no longer means "it is her"
+  O.guestsOpen = () => O.mode() === 'friends' || O.friendWindow() || O.partyOpen();
+  O.claudeMayDrive = () => !O.gateOn() || (!O.guestsOpen() && O.mode() === 'owner') || O.letDrive() || !O.claudeGuest();
   // Every car move (brain, the page's drive words, Claude's drive tool) checks this; the drive pad is a touch, so it is allowed.
   B.car.addGuard((cmd, source) => {
     if (!O.gateOn() || source === 'pad' || O.letDrive()) return '';
@@ -377,6 +385,14 @@
     if (source === 'claude' && O.claudeGuest()) return 'owner only';
     return '';
   });
+  // v14.10 (QA-1410 SHOULD 1): which commands need her as the MAIN face (in front), not only somewhere in view: driving,
+  // as before; at the party (she is often in view in the kitchen) also her own commands and pictures, and while guests
+  // may ask, everything (else a guest's question would reach Claude as hers, with her drive tools)
+  O.needMain = (kind) => {
+    if (kind === 'drive') return true;
+    const night = !!(B.partynight && B.partynight.night && B.partynight.night());
+    return night && (O.partyOpen() || kind === 'admin' || kind === 'picture');
+  };
   B.intent({
     name: 'owner: gate', priority: 99,
     match: (n, raw, ctx) => {
@@ -395,16 +411,16 @@
       if (isPhrase(n)) return { why: 'phrase' };
       const k = O.kindOf(raw, ctx);
       if (k.kind === 'always') return null;
-      if (O.present(k.kind === 'drive')) {
+      if (O.present(O.needMain(k.kind))) {
         if (B.now() < phraseUntil) phraseUntil = B.now() + O.PHRASE_MS;
         claudeGuestUntil = 0;
         return null;
       }
-      if (O.mode() === 'friends' || O.friendWindow()) {   // v14.8 (R12): a friend's few minutes work like friends mode
+      if (O.mode() === 'friends' || O.friendWindow() || O.partyOpen()) {   // v14.8 (R12): a friend's few minutes work like friends mode; v14.10: the party night too
         if (k.kind === 'drive' && !O.letDrive()) return { why: 'drive', kind: k.kind };
         if (k.kind === 'admin') return { why: 'admin', kind: k.kind };
         if (O.isPictureAsk(k.target, B.norm(raw || n)) && !O.guestPictures()) return { why: 'picture', kind: k.kind };   // C16 a
-        markGuest(!k.target);
+        markGuest(!k.target || O.partyOpen());   // (v14.10: at the party every guest turn counts as a guest's, also one a skill hands on to Claude)
         return null;
       }
       return { why: 'owner', kind: k.kind };
@@ -426,7 +442,7 @@
       // (v14.6: if my own look is busy right now, the camera's latest look, a moment old, answers instead, so a guest in
       //  clear view hears the guest no, not "I can't see you")
       const list = (await O.look()) || (B.now() - lastLook.at < 6000 ? lastLook.list : null);
-      if (O.present(a.kind === 'drive')) { await sayL('seeYou', 'en'); return O.redo(ctx.text); }
+      if (O.present(O.needMain(a.kind))) { await sayL('seeYou', 'en'); return O.redo(ctx.text); }
       const main = list ? mainOf(list) : null;
       if (main) return refuseFor(a, main);
       if (vs === 'other') return voiceNo();             // v14.8 (R17): nobody in view, and clearly not her voice
@@ -454,7 +470,7 @@
     if (!O.enabled()) return OK;                                  // owner mode is off
     if (B.state.has('privateRoom')) return OK;                    // her room: the Wave 1 rules (B.claudeBlocked: no Claude there)
     if (O.present(false)) return OK;                              // her fresh face (or her fresh secret phrase)
-    if (O.mode() === 'friends' || O.friendWindow()) return OK;    // she started friends mode (or a friend's few minutes): everyone may chat
+    if (O.mode() === 'friends' || O.friendWindow() || O.partyOpen()) return OK;    // she started friends mode (or a friend's few minutes, or the party night): everyone may chat
     if (!O.strict() && !O.canVerify() && !O.flatOnCar()) return OK;   // not strict: nothing to check her with = never locked out (v14.8b: lying flat, her voice decides)
     const gap = gapNow();
     if (gap) return { ok: false, line: strictLine(gap).text, why: gap };
@@ -467,7 +483,8 @@
   const langOf = (p) => (p && B.lang && B.lang.langOf ? B.lang.langOf(p) : (p && p.lang) || heardLang());
   function refuseFor(a, face) {
     pending = null;
-    const p = face && face.person;
+    const p = face && face.person && !O.partyOpen() ? face.person : null;   // v14.10: at the party, no names (and no name in the boss line)
+    if (O.partyOpen() && face) face = { name: '', person: null, box: face.box };
     const lang = p ? langOf(p) : heardLang();
     if (B.eyes) B.eyes.mood('wink', 900);
     B.emit('owner-refused', { why: a.why, who: p ? p.name : '' });
@@ -547,6 +564,11 @@
   /* ---------- what Claude is told ---------- */
   B.promptPart(() => {
     if (!O.gateOn()) return '';
+    if (st.mode !== 'friends' && O.partyOpen()) {   // v14.10 (QA-1410 MUST FIX 2): the party night is open like friends mode
+      const pd = O.letDrive() ? 'Everyone may ask you to drive right now (she said "let them drive").'
+        : 'Driving is only for ' + O.name() + ': if anyone else asks you to move, do not use the drive or run_plan tools; say kindly that only ' + O.name() + ' can drive you.';
+      return 'PARTY NIGHT: anyone at the party may talk with you, kid-safe. ' + pd + (O.claudeGuest() && !O.letDrive() ? ' The person talking now is a guest.' : '');
+    }
     if (st.mode !== 'friends' && O.friendWindow()) return 'A FRIEND of ' + O.name() + ' may talk with you for a few minutes now (she said so): chat warmly, kid-safe. Do not use the drive or run_plan tools for them.';
     if (st.mode !== 'friends') return 'OWNER MODE: you take requests only from ' + O.name() + ' right now (others get a funny loyal no before they reach you).';
     const drive = O.letDrive() ? 'Everyone may ask you to drive right now (she said "let them drive").'

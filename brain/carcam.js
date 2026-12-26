@@ -655,8 +655,8 @@
   if (O && O.classes && O.classes.ADMIN) ['carcam: phone on car', 'carcam: phone off car', 'carcam: phone flat'].forEach((n) => O.classes.ADMIN.add(n));
 
   /* ---------- her settings ---------- */
-  B.settingsSection('Car camera', (box) => {
-    const ui = B.ui;
+  B.settingsSection('Car camera', (outer) => {
+    const ui = B.ui, box = ui.el('div'); outer.appendChild(box);   // v14.10: redrawn on its own, so the section's title stays
     const draw = () => {
       box.textContent = '';
       box.appendChild(ui.hint('When my phone is not on the car, I can see through the car\'s own camera for "follow me", "what do you see", "find the ...", to spot low things on the floor, and to find the grown-up guests you added (to say hello, or for an errand; never children, never in her room, and never to decide who may give me orders). ' +

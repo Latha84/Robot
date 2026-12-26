@@ -625,6 +625,6 @@
       }
     })();
   }
-  B.settingsSection('Faces at the door', (box) => F.renderManager(box), 40);
+  B.settingsSection('Faces at the door', (outer) => { const box = B.ui.el('div'); outer.appendChild(box); F.renderManager(box); }, 40);   // v14.10: unlocking redraws only this box, so the title stays
   F.load();
 })();

@@ -26,7 +26,7 @@
   if (B.coreReady) return;
   B.coreReady = true;
   B.version = '14';
-  B.build = '14.9';                                  // v14.9: the exact version of these brain files (v14.8 + the Playfeast host and the midnight countdown)
+  B.build = '14.10';                                 // v14.10: the exact version of these brain files (v14.9 + the party night: brain/partynight.js)
 
   /* ---------- small helpers ---------- */
   B.now = () => (window.performance && performance.now ? performance.now() : Date.now());
@@ -535,7 +535,7 @@
     if (!B.car.available() || !B.setting('carDance', true) || B.state.has('dancing')) return false;
     const O = B.owner;
     // (v14.6, polish #7: in friends mode SHE may still celebrate: her face fresh and in front, as the owner gate's drive rule)
-    if (O && O.active && O.active() && !(O.mode() === 'owner' || O.letDrive() || (O.present && O.present(true)))) return false;
+    if (O && O.active && O.active() && !((O.mode() === 'owner' && !(O.partyOpen && O.partyOpen())) || O.letDrive() || (O.present && O.present(true)))) return false;   // v14.10: at the party "owner mode" is not "it is her"
     if (B.sensors && B.sensors.table && B.sensors.table()) return false;
     return true;
   };

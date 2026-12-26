@@ -214,7 +214,7 @@
   //  started goes on to its end even if she steps out of view)
   const herHere = () => !!(B.owner && B.owner.present && B.owner.present(true));
   let herDance = false;
-  M.danceAllowed = () => !B.owner || !B.owner.active() || B.owner.mode() === 'owner' || B.owner.letDrive() || herHere() || (dancing && herDance);
+  M.danceAllowed = () => !B.owner || !B.owner.active() || (B.owner.mode() === 'owner' && !(B.owner.partyOpen && B.owner.partyOpen())) || B.owner.letDrive() || herHere() || (dancing && herDance);   // v14.10: at the party "owner mode" is not "it is her"
   M.onTable = () => !!(B.sensors && B.sensors.table && B.sensors.table());
   let freeTimer = null;
   M.dance = (on, ms) => {

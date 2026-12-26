@@ -46,7 +46,10 @@
     }
   });
   B.settingsSection('Personality', (box) => {
-    box.appendChild(B.ui.select('My mode', 'modeSel', mode, Object.keys(MODES).map((k) => [k, MODES[k].name]), (v) => MO.set(v)));
+    // v14.10 (QA-1410 SHOULD 2): picking a mode is hers (it can end a party night), so the picker sits behind the Settings lock
+    const pick = B.ui.el('div'); box.appendChild(pick);
+    const drawPick = () => { pick.textContent = ''; if (B.owner && B.owner.lockedView && B.owner.lockedView(pick, 'my mode', drawPick)) return; pick.appendChild(B.ui.select('My mode', 'modeSel', mode, Object.keys(MODES).map((k) => [k, MODES[k].name]), (v) => MO.set(v))); };
+    drawPick();
     box.appendChild(B.ui.hint('Say "Robot, party mode", "funny mode", "calm mode", "story mode" or "normal mode".'));
     if (!B.midnight) box.appendChild(B.ui.check('Count down to midnight by myself on New Year\'s Eve (10 seconds before 12)', 'autoCountdown', false));   // v14.9: this switch lives in "New Year countdown" now (brain/midnight.js)
   }, 15);

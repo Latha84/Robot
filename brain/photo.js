@@ -227,7 +227,7 @@
     return out;
   };
   // may I turn the car to center the group? (owner mode rules: Latha asked, or friends may drive, or no owner mode)
-  const mayTurn = () => B.car.available() && (!B.owner || !B.owner.active() || B.owner.mode() === 'owner' || B.owner.letDrive() || B.owner.present(false));
+  const mayTurn = () => B.car.available() && (!B.owner || !B.owner.active() || (B.owner.mode() === 'owner' && !(B.owner.partyOpen && B.owner.partyOpen())) || B.owner.letDrive() || B.owner.present(false));   // v14.10: at the party "owner mode" is not "it is her"
   P.ROUNDS = 4;
   P.PAUSE_MS = 2500;
   P.group = async () => {
